@@ -1,0 +1,30 @@
+{% extends "shared/base.html" %}
+{% block title %}Quotation {{ quote.number }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between">
+  <h3>Quotation {{ quote.number }}</h3>
+  <a href="{{ url_for('pipeline.quotation_list') }}" class="btn btn-link">← Back</a>
+</div>
+<p class="text-secondary">{{ quote.date }} · {{ quote.customer.name }} · valid until {{ quote.valid_until or "—" }} · <span class="badge text-bg-{{ 'success' if quote.status=='converted' else 'warning' }}">{{ quote.status }}</span></p>
+<div class="card"><div class="card-body">
+<table class="table table-sm">
+  <thead><tr><th>Item</th><th class="text-end">Qty</th><th class="text-end">Unit Price</th><th class="text-end">VAT%</th><th class="text-end">Amount</th></tr></thead>
+  <tbody>
+  {% for l in quote.lines %}
+    <tr><td>{{ l.item.name }}</td><td class="text-end">{{ l.qty }}</td><td class="text-end">{{ "%.2f"|format(l.unit_price) }}</td><td class="text-end">{{ l.vat_rate }}</td><td class="text-end">{{ "%.2f"|format(l.amount) }}</td></tr>
+  {% endfor %}
+  </tbody>
+  <tfoot>
+    <tr><th colspan="4" class="text-end">Subtotal</th><th class="text-end">{{ "%.2f"|format(quote.subtotal) }}</th></tr>
+    <tr><th colspan="4" class="text-end">VAT</th><th class="text-end">{{ "%.2f"|format(quote.vat_amount) }}</th></tr>
+    <tr><th colspan="4" class="text-end">Total</th><th class="text-end">{{ "%.2f"|format(quote.total) }}</th></tr>
+  </tfoot>
+</table>
+{% if quote.status == 'open' %}
+<form method="post" action="{{ url_for('pipeline.quotation_to_order', quotation_id=quote.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="btn btn-success">Convert to Sales Order</button>
+</form>
+{% endif %}
+</div></div>
+{% endblock %}

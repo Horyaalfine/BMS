@@ -1,0 +1,22 @@
+{% extends "shared/base.html" %}
+{% block title %}Purchase Returns{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3>Purchase Return (Debit Note)</h3>
+  <a href="{{ url_for('purchase.return_new') }}" class="btn btn-primary btn-sm">+ New purchase return</a>
+</div>
+<div class="card"><div class="card-body">
+<table class="table table-sm table-hover">
+  <thead><tr><th>No.</th><th>Date</th><th>Supplier</th><th>Against invoice</th><th class="text-end">Total</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td>{{ r.number }}</td><td>{{ r.date }}</td><td>{{ r.supplier.name }}</td>
+      <td>{{ r.original_invoice.number if r.original_invoice else "—" }}</td>
+      <td class="text-end">{{ "%.2f"|format(r.total) }}</td>
+    </tr>
+  {% else %}<tr><td colspan="5" class="text-secondary">No purchase returns yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div></div>
+{% endblock %}

@@ -15,6 +15,14 @@ PREFIXES = {
     "fund_transfer": "FT",
     "journal_entry": "JV",
     "stock_transfer": "STR",
+    "sales_return": "SRN",
+    "purchase_return": "PRN",
+    "quotation": "QTN",
+    "sales_order": "SO",
+    "landed_cost_voucher": "LCV",
+    "stock_reconciliation": "SRC",
+    "expense_invoice": "EXI",
+    "delivery_challan": "DC",
 }
 
 

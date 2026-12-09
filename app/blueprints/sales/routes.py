@@ -8,8 +8,11 @@ from app.extensions import db
 from app.models.coa import Account, CONTROL_CUSTOMER, CONTROL_BANK, CONTROL_CASH, CONTROL_STOCK
 from app.models.masters import Customer, Item, StockLocation
 from app.models.sales import SalesInvoice, SalesInvoiceLine, Receipt, DRAFT, POSTED
+from app.models.returns import SalesReturn, SalesReturnLine
+from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES
 from app.services import gl_service, stock_service
 from app.services.numbering import next_number
+from app.utils import require_role
 
 bp = Blueprint("sales", __name__)
 
@@ -41,6 +44,7 @@ def invoice_new():
     ).all()
 
     if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_SALES)
         customer_id = int(request.form["customer_id"])
         location_id = int(request.form["location_id"])
         is_credit = request.form.get("is_credit") == "on"
@@ -159,6 +163,7 @@ def receipt_new():
     ).all()
 
     if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_SALES, ROLE_ACCOUNTS)
         customer_id = int(request.form["customer_id"])
         deposit_account_id = int(request.form["deposit_account_id"])
         amount = Decimal(request.form["amount"])
@@ -193,3 +198,115 @@ def receipt_new():
         return redirect(url_for("sales.receipt_list"))
 
     return render_template("sales/receipt_form.html", customers=customers, cash_bank=cash_bank)
+
+
+# ---------------- Sales Return (Credit Note) ----------------
+@bp.route("/returns")
+@login_required
+def return_list():
+    rows = SalesReturn.query.filter_by(company_id=current_user.company_id).order_by(SalesReturn.id.desc()).all()
+    return render_template("sales/return_list.html", rows=rows)
+
+
+@bp.route("/returns/new", methods=["GET", "POST"])
+@login_required
+def return_new():
+    customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    invoices = (
+        SalesInvoice.query.filter_by(company_id=current_user.company_id, status=POSTED)
+        .order_by(SalesInvoice.id.desc()).limit(200).all()
+    )
+
+    if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_SALES, ROLE_ACCOUNTS)
+        customer_id = int(request.form["customer_id"])
+        location_id = int(request.form["location_id"])
+        sales_invoice_id = request.form.get("sales_invoice_id") or None
+        item_ids = request.form.getlist("item_id")
+        qtys = request.form.getlist("qty")
+        prices = request.form.getlist("unit_price")
+        vats = request.form.getlist("vat_rate")
+
+        if not item_ids:
+            flash("Add at least one line item.", "danger")
+            return redirect(url_for("sales.return_new"))
+
+        credit_note = SalesReturn(
+            company_id=current_user.company_id,
+            number=next_number(SalesReturn, current_user.company_id, "sales_return"),
+            date=datetime.utcnow().date(),
+            customer_id=customer_id,
+            sales_invoice_id=int(sales_invoice_id) if sales_invoice_id else None,
+            location_id=location_id,
+            narration=request.form.get("narration"),
+            created_by=current_user.id,
+        )
+        db.session.add(credit_note)
+        db.session.flush()
+
+        subtotal = Decimal("0")
+        vat_total = Decimal("0")
+        cogs_total = Decimal("0")
+
+        for iid, qty, price, vat in zip(item_ids, qtys, prices, vats):
+            item = Item.query.get(int(iid))
+            qty = Decimal(qty)
+            price = Decimal(price)
+            vat_rate = Decimal(vat or 0)
+            amount = qty * price
+            vat_amt = amount * vat_rate / 100
+
+            # value the returned stock at the item's current average cost
+            bal_qty, bal_value = stock_service.current_balance(current_user.company_id, item.id, location_id)
+            unit_cost = (bal_value / bal_qty) if bal_qty else item.cost_price
+
+            stock_entry = stock_service.move_stock(
+                current_user.company_id, item.id, location_id, "in", "sales_return", qty, unit_cost,
+                source_id=credit_note.id,
+            )
+            cogs_total += stock_entry.value
+
+            db.session.add(SalesReturnLine(
+                return_id=credit_note.id, item_id=item.id, qty=qty, unit_price=price,
+                unit_cost=unit_cost, vat_rate=vat_rate, amount=amount,
+            ))
+            subtotal += amount
+            vat_total += vat_amt
+
+        total = subtotal + vat_total
+        credit_note.subtotal = subtotal
+        credit_note.vat_amount = vat_total
+        credit_note.total = total
+        credit_note.status = POSTED
+
+        customer_ctrl = _control_account(CONTROL_CUSTOMER)
+        sales_acct = Account.query.filter_by(company_id=current_user.company_id, code="4000").first()
+        vat_output = Account.query.filter_by(company_id=current_user.company_id, code="2200").first()
+        cogs_acct = Account.query.filter_by(company_id=current_user.company_id, code="5000").first()
+        stock_acct = _control_account(CONTROL_STOCK)
+
+        lines = [
+            gl_service.dr(sales_acct.id, subtotal, memo=f"Sales return {credit_note.number}"),
+        ]
+        if vat_total:
+            lines.append(gl_service.dr(vat_output.id, vat_total, memo=f"VAT reversed {credit_note.number}"))
+        lines.append(gl_service.cr(customer_ctrl.id, total, partner_type="customer", partner_id=customer_id, memo=f"Sales return {credit_note.number}"))
+        if cogs_total:
+            lines.append(gl_service.dr(stock_acct.id, cogs_total, memo=f"Stock returned {credit_note.number}"))
+            lines.append(gl_service.cr(cogs_acct.id, cogs_total, memo=f"COGS reversed {credit_note.number}"))
+
+        entry = gl_service.post_journal(
+            current_user.company_id, credit_note.date, "sales_return", lines,
+            narration=f"Sales return {credit_note.number}", source_id=credit_note.id, created_by=current_user.id,
+        )
+        credit_note.journal_entry_id = entry.id
+
+        db.session.commit()
+        flash(f"Sales return {credit_note.number} posted.", "success")
+        return redirect(url_for("sales.return_list"))
+
+    return render_template(
+        "sales/return_form.html", customers=customers, items=items, locations=locations, invoices=invoices
+    )

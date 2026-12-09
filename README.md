@@ -5,7 +5,7 @@ business that imports goods (e.g. from China) and buys locally, sells
 through a warehouse + walk-in outlet, and needs full double-entry
 accounting (trial balance, customer/supplier ledgers, multi-currency).
 
-## Status: Phase 1 (MVP) complete
+## Status: Phase 1 + Phase 2 complete
 
 Implemented:
 
@@ -17,28 +17,45 @@ Implemented:
   of Accounts.
 - **Startup / Opening Balances** wizard: capital, account balances,
   customer/supplier/depositor opening balances, opening stock.
+- **Team / Users** (admin only): add teammates with a role (Admin,
+  Accounts, Sales, Warehouse) and activate/deactivate them.
 - **Sales**: Sales Invoice (cash or credit, auto COGS + stock issue),
-  Receipt Entry.
+  Sales Return Invoice (credit note, restocks at original cost), Receipt
+  Entry.
 - **Purchase**: Purchase Invoice (multi-currency, VAT, transport/other
-  charges apportioned into landed cost, auto stock receipt).
+  charges apportioned into landed cost, auto stock receipt), Purchase
+  Return Invoice (debit note).
+- **Sales Pipeline**: Quotation → convert to Sales Order → convert to
+  Sales Invoice (issues stock and posts the GL exactly like a normal
+  sale at the final step).
 - **Stock**: Stock on Hand report, Stock Transfer (warehouse ⇄ outlet),
-  perpetual moving-average costing.
-- **General**: Expense Entry, Fund Transfer, manual Journal Entry.
-- **Reports**: Trial Balance, Customer Statement, Supplier Statement,
-  Bank/Cash Book.
+  perpetual moving-average costing, Landed Cost Voucher (apportion a
+  cost invoiced separately from the original purchase, e.g. customs,
+  across that invoice's items by value), Stock Reconciliation (physical
+  count vs. system, posts the variance).
+- **General**: Expense Entry, Expense Invoice (bill now, pay later —
+  posts a payable, mark-paid separately), Fund Transfer, manual Journal
+  Entry, DC Book (Delivery Challan — stock out with no GL impact, for
+  goods sent before an invoice; mark invoiced or returned later).
+- **Reports**: Trial Balance (+ Excel export), Profit & Loss, Balance
+  Sheet, Customer Statement, Supplier Statement, Bank/Cash Book.
+- **Role-based permissions**: Admin has full access; Accounts handles
+  the general ledger side (expenses, expense invoices, fund transfers,
+  journals, depositors, chart of accounts, opening balances); Sales
+  handles sales invoices/returns, quotations, sales orders, receipts and
+  customers; Warehouse handles purchase invoices/returns, stock
+  transfers, landed cost, stock reconciliation, items and suppliers.
+  Everyone can view reports.
 - **Dashboard**: cash/bank, receivables, payables, sales MTD, recent
   invoices.
 
-## Deferred to Phase 2
+## Possible future enhancements
 
-- Sales Return Invoice, Purchase Return Invoice
-- Sales Pipeline: Quotation, Sales Order
-- Landed Cost Voucher (standalone, for costs invoiced separately from
-  the purchase), Stock Reconciliation
-- Expense Invoice, DC Book
-- Balance Sheet, Profit & Loss, full report suite + Excel export
-- Role-based permission enforcement in the UI (roles exist on the User
-  model already: admin / accounts / sales / warehouse)
+- Multi-step approval workflows (e.g. a draft invoice awaiting sign-off)
+- Email/PDF generation for customer-facing documents (invoices, DCs)
+- Per-branch (warehouse/outlet) P&L
+- A dedicated counters table with row locking for document numbering at
+  higher concurrency (current numbering is a simple per-company count)
 
 ## Local development
 
@@ -53,7 +70,10 @@ Or point `DATABASE_URL` at a Postgres instance to develop against
 Postgres locally.
 
 Run the smoke test (exercises registration → masters → opening balances
-→ purchase → transfer → sale → receipt → expense → trial balance):
+→ purchase → transfer → sale → receipt → expense → trial balance →
+sales/purchase returns → quotation→order→invoice pipeline → landed cost
+→ stock reconciliation → expense invoice → DC book → P&L/balance sheet
+→ Excel export → role enforcement):
 
 ```bash
 PYTHONPATH=. python tests/smoke_test.py

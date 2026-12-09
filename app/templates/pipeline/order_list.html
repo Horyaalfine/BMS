@@ -1,0 +1,23 @@
+{% extends "shared/base.html" %}
+{% block title %}Sales Orders{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3>Sales Orders</h3>
+  <a href="{{ url_for('pipeline.order_new') }}" class="btn btn-primary btn-sm">+ New sales order</a>
+</div>
+<div class="card"><div class="card-body">
+<table class="table table-sm table-hover">
+  <thead><tr><th>No.</th><th>Date</th><th>Customer</th><th>Delivery date</th><th class="text-end">Total</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for o in rows %}
+    <tr>
+      <td><a href="{{ url_for('pipeline.order_view', order_id=o.id) }}">{{ o.number }}</a></td>
+      <td>{{ o.date }}</td><td>{{ o.customer.name }}</td><td>{{ o.delivery_date or "—" }}</td>
+      <td class="text-end">{{ "%.2f"|format(o.total) }}</td>
+      <td><span class="badge text-bg-{{ 'success' if o.status=='converted' else ('secondary' if o.status=='cancelled' else 'warning') }}">{{ o.status }}</span></td>
+    </tr>
+  {% else %}<tr><td colspan="6" class="text-secondary">No sales orders yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div></div>
+{% endblock %}

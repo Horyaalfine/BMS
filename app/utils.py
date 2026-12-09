@@ -10,13 +10,21 @@ def current_company_id():
 
 
 def roles_required(*roles):
+    """Decorator: restrict an entire view (GET and POST) to the given roles."""
     def decorator(view):
         @wraps(view)
         def wrapped(*args, **kwargs):
-            if not current_user.is_authenticated:
-                abort(401)
-            if current_user.role not in roles and not current_user.is_admin:
-                abort(403)
+            require_role(*roles)
             return view(*args, **kwargs)
         return wrapped
     return decorator
+
+
+def require_role(*roles):
+    """Call inline (e.g. inside an `if request.method == "POST":` block) to
+    restrict just the mutating part of a combined list+create view, while
+    leaving the GET/list view open to any authenticated user."""
+    if not current_user.is_authenticated:
+        abort(401)
+    if current_user.role not in roles and not current_user.is_admin:
+        abort(403)

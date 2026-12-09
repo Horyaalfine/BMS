@@ -29,6 +29,7 @@ def create_app(config_class=Config):
     from app.blueprints.stock.routes import bp as stock_bp
     from app.blueprints.general.routes import bp as general_bp
     from app.blueprints.reports.routes import bp as reports_bp
+    from app.blueprints.pipeline.routes import bp as pipeline_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(setup_bp)
@@ -40,6 +41,7 @@ def create_app(config_class=Config):
     app.register_blueprint(stock_bp, url_prefix="/stock")
     app.register_blueprint(general_bp, url_prefix="/general")
     app.register_blueprint(reports_bp, url_prefix="/reports")
+    app.register_blueprint(pipeline_bp, url_prefix="/pipeline")
 
     @app.context_processor
     def inject_globals():

@@ -1,9 +1,10 @@
+import io
 from decimal import Decimal
 
-from flask import Blueprint, render_template, request
+from flask import Blueprint, render_template, request, send_file
 from flask_login import login_required, current_user
 
-from app.models.coa import Account, DEBIT_NATURE, CONTROL_BANK, CONTROL_CASH
+from app.models.coa import Account, DEBIT_NATURE, ASSET, LIABILITY, EQUITY, INCOME, EXPENSE, CONTROL_BANK, CONTROL_CASH
 from app.models.masters import Customer, Supplier
 from app.models.gl import JournalLine, JournalEntry, DR, CR
 from app.services.gl_service import account_balance, partner_balance
@@ -11,15 +12,13 @@ from app.services.gl_service import account_balance, partner_balance
 bp = Blueprint("reports", __name__)
 
 
-@bp.route("/trial-balance")
-@login_required
-def trial_balance():
+def _trial_balance_rows(as_of_date=None):
     accounts = Account.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Account.code).all()
     rows = []
     total_dr = Decimal("0")
     total_cr = Decimal("0")
     for a in accounts:
-        bal = account_balance(a.id)
+        bal = account_balance(a.id, as_of_date=as_of_date)
         if bal == 0:
             continue
         if a.type in DEBIT_NATURE:
@@ -29,7 +28,97 @@ def trial_balance():
         total_dr += dr_amt
         total_cr += cr_amt
         rows.append({"account": a, "dr": dr_amt, "cr": cr_amt})
+    return rows, total_dr, total_cr
+
+
+@bp.route("/trial-balance")
+@login_required
+def trial_balance():
+    rows, total_dr, total_cr = _trial_balance_rows()
     return render_template("reports/trial_balance.html", rows=rows, total_dr=total_dr, total_cr=total_cr)
+
+
+@bp.route("/trial-balance/export.xlsx")
+@login_required
+def trial_balance_export():
+    import openpyxl
+    from openpyxl.styles import Font
+
+    rows, total_dr, total_cr = _trial_balance_rows()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Trial Balance"
+    ws.append(["Code", "Account", "Type", "Debit", "Credit"])
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+    for r in rows:
+        ws.append([r["account"].code, r["account"].name, r["account"].type, float(r["dr"]), float(r["cr"])])
+    ws.append(["", "", "Total", float(total_dr), float(total_cr)])
+    for cell in ws[ws.max_row]:
+        cell.font = Font(bold=True)
+    for col in "ABCDE":
+        ws.column_dimensions[col].width = 22
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return send_file(
+        buf, as_attachment=True, download_name="trial_balance.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+@bp.route("/profit-and-loss")
+@login_required
+def profit_and_loss():
+    income_accts = Account.query.filter_by(company_id=current_user.company_id, is_active=True, type=INCOME).order_by(Account.code).all()
+    expense_accts = Account.query.filter_by(company_id=current_user.company_id, is_active=True, type=EXPENSE).order_by(Account.code).all()
+
+    income_rows = [{"account": a, "amount": account_balance(a.id)} for a in income_accts]
+    expense_rows = [{"account": a, "amount": account_balance(a.id)} for a in expense_accts]
+    total_income = sum((r["amount"] for r in income_rows), Decimal("0"))
+    total_expense = sum((r["amount"] for r in expense_rows), Decimal("0"))
+    net_profit = total_income - total_expense
+
+    return render_template(
+        "reports/profit_and_loss.html",
+        income_rows=income_rows, expense_rows=expense_rows,
+        total_income=total_income, total_expense=total_expense, net_profit=net_profit,
+    )
+
+
+@bp.route("/balance-sheet")
+@login_required
+def balance_sheet():
+    asset_accts = Account.query.filter_by(company_id=current_user.company_id, is_active=True, type=ASSET).order_by(Account.code).all()
+    liability_accts = Account.query.filter_by(company_id=current_user.company_id, is_active=True, type=LIABILITY).order_by(Account.code).all()
+    equity_accts = Account.query.filter_by(company_id=current_user.company_id, is_active=True, type=EQUITY).order_by(Account.code).all()
+    income_accts = Account.query.filter_by(company_id=current_user.company_id, is_active=True, type=INCOME).all()
+    expense_accts = Account.query.filter_by(company_id=current_user.company_id, is_active=True, type=EXPENSE).all()
+
+    asset_rows = [{"account": a, "amount": account_balance(a.id)} for a in asset_accts]
+    liability_rows = [{"account": a, "amount": account_balance(a.id)} for a in liability_accts]
+    equity_rows = [{"account": a, "amount": account_balance(a.id)} for a in equity_accts]
+
+    total_assets = sum((r["amount"] for r in asset_rows), Decimal("0"))
+    total_liabilities = sum((r["amount"] for r in liability_rows), Decimal("0"))
+    total_equity_posted = sum((r["amount"] for r in equity_rows), Decimal("0"))
+
+    # Retained earnings for the period = all income less all expense to date,
+    # not yet closed into an equity account by a journal entry.
+    net_profit = (
+        sum((account_balance(a.id) for a in income_accts), Decimal("0"))
+        - sum((account_balance(a.id) for a in expense_accts), Decimal("0"))
+    )
+    total_equity = total_equity_posted + net_profit
+
+    return render_template(
+        "reports/balance_sheet.html",
+        asset_rows=asset_rows, liability_rows=liability_rows, equity_rows=equity_rows,
+        total_assets=total_assets, total_liabilities=total_liabilities,
+        total_equity_posted=total_equity_posted, net_profit=net_profit, total_equity=total_equity,
+        balances=(total_assets == total_liabilities + total_equity),
+    )
 
 
 @bp.route("/customer-statement")

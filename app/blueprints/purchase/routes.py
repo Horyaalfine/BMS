@@ -8,8 +8,11 @@ from app.extensions import db
 from app.models.coa import Account, CONTROL_SUPPLIER, CONTROL_STOCK
 from app.models.masters import Supplier, Item, StockLocation
 from app.models.purchase import PurchaseInvoice, PurchaseInvoiceLine, POSTED
+from app.models.returns import PurchaseReturn, PurchaseReturnLine
+from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_WAREHOUSE
 from app.services import gl_service, stock_service
 from app.services.numbering import next_number
+from app.utils import require_role
 
 bp = Blueprint("purchase", __name__)
 
@@ -32,6 +35,7 @@ def invoice_new():
     locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
 
     if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
         supplier_id = int(request.form["supplier_id"])
         location_id = int(request.form["location_id"])
         currency_code = request.form.get("currency_code", "GBP")
@@ -136,3 +140,102 @@ def invoice_new():
 def invoice_view(invoice_id):
     invoice = PurchaseInvoice.query.filter_by(id=invoice_id, company_id=current_user.company_id).first_or_404()
     return render_template("purchase/invoice_view.html", invoice=invoice)
+
+
+# ---------------- Purchase Return (Debit Note) ----------------
+@bp.route("/returns")
+@login_required
+def return_list():
+    rows = PurchaseReturn.query.filter_by(company_id=current_user.company_id).order_by(PurchaseReturn.id.desc()).all()
+    return render_template("purchase/return_list.html", rows=rows)
+
+
+@bp.route("/returns/new", methods=["GET", "POST"])
+@login_required
+def return_new():
+    suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    invoices = (
+        PurchaseInvoice.query.filter_by(company_id=current_user.company_id, status=POSTED)
+        .order_by(PurchaseInvoice.id.desc()).limit(200).all()
+    )
+
+    if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
+        supplier_id = int(request.form["supplier_id"])
+        location_id = int(request.form["location_id"])
+        purchase_invoice_id = request.form.get("purchase_invoice_id") or None
+        item_ids = request.form.getlist("item_id")
+        qtys = request.form.getlist("qty")
+        costs = request.form.getlist("unit_cost")
+        vats = request.form.getlist("vat_rate")
+
+        if not item_ids:
+            flash("Add at least one line item.", "danger")
+            return redirect(url_for("purchase.return_new"))
+
+        debit_note = PurchaseReturn(
+            company_id=current_user.company_id,
+            number=next_number(PurchaseReturn, current_user.company_id, "purchase_return"),
+            date=datetime.utcnow().date(),
+            supplier_id=supplier_id,
+            purchase_invoice_id=int(purchase_invoice_id) if purchase_invoice_id else None,
+            location_id=location_id,
+            narration=request.form.get("narration"),
+            created_by=current_user.id,
+        )
+        db.session.add(debit_note)
+        db.session.flush()
+
+        subtotal = Decimal("0")
+        vat_total = Decimal("0")
+
+        for iid, qty, cost, vat in zip(item_ids, qtys, costs, vats):
+            qty = Decimal(qty)
+            cost = Decimal(cost)
+            vat_rate = Decimal(vat or 0)
+            amount = qty * cost
+            vat_amt = amount * vat_rate / 100
+            subtotal += amount
+            vat_total += vat_amt
+
+            stock_service.move_stock(
+                current_user.company_id, int(iid), location_id, "out", "purchase_return", qty, cost,
+                source_id=debit_note.id,
+            )
+            db.session.add(PurchaseReturnLine(
+                return_id=debit_note.id, item_id=int(iid), qty=qty, unit_cost=cost,
+                vat_rate=vat_rate, amount=amount,
+            ))
+
+        total = subtotal + vat_total
+        debit_note.subtotal = subtotal
+        debit_note.vat_amount = vat_total
+        debit_note.total = total
+        debit_note.status = POSTED
+
+        supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
+        stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
+        vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
+
+        lines = [
+            gl_service.dr(supplier_ctrl.id, total, partner_type="supplier", partner_id=supplier_id, memo=f"Purchase return {debit_note.number}"),
+            gl_service.cr(stock_acct.id, subtotal, memo=f"Stock returned {debit_note.number}"),
+        ]
+        if vat_total:
+            lines.append(gl_service.cr(vat_input.id, vat_total, memo=f"VAT reversed {debit_note.number}"))
+
+        entry = gl_service.post_journal(
+            current_user.company_id, debit_note.date, "purchase_return", lines,
+            narration=f"Purchase return {debit_note.number}", source_id=debit_note.id, created_by=current_user.id,
+        )
+        debit_note.journal_entry_id = entry.id
+
+        db.session.commit()
+        flash(f"Purchase return {debit_note.number} posted.", "success")
+        return redirect(url_for("purchase.return_list"))
+
+    return render_template(
+        "purchase/return_form.html", suppliers=suppliers, items=items, locations=locations, invoices=invoices
+    )

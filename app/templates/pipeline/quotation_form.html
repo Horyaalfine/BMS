@@ -1,0 +1,54 @@
+{% extends "shared/base.html" %}
+{% block title %}New Quotation{% endblock %}
+{% block content %}
+<h3 class="mb-3">New Quotation</h3>
+<form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="row g-3 mb-3">
+    <div class="col-md-4">
+      <label class="form-label">Customer</label>
+      <select name="customer_id" class="form-select" required>
+        {% for c in customers %}<option value="{{ c.id }}">{{ c.code }} — {{ c.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">Valid until</label>
+      <input type="date" name="valid_until" class="form-control">
+    </div>
+    <div class="col-md-5">
+      <label class="form-label">Narration</label>
+      <input name="narration" class="form-control">
+    </div>
+  </div>
+  <table class="table table-sm" id="lines">
+    <thead><tr><th>Item</th><th style="width:110px">Qty</th><th style="width:130px">Unit Price</th><th style="width:100px">VAT %</th><th></th></tr></thead>
+    <tbody>
+      <tr>
+        <td><select name="item_id" class="form-select form-select-sm">{% for i in items %}<option value="{{ i.id }}" data-price="{{ i.sale_price }}">{{ i.code }} — {{ i.name }}</option>{% endfor %}</select></td>
+        <td><input type="number" step="0.001" name="qty" class="form-control form-control-sm" value="1" required></td>
+        <td><input type="number" step="0.01" name="unit_price" class="form-control form-control-sm" required></td>
+        <td><input type="number" step="0.01" name="vat_rate" class="form-control form-control-sm" value="0"></td>
+        <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()">×</button></td>
+      </tr>
+    </tbody>
+  </table>
+  <button type="button" class="btn btn-sm btn-outline-secondary mb-3" onclick="addLine()">+ Add line</button>
+  <br>
+  <button class="btn btn-primary">Save quotation</button>
+  <a href="{{ url_for('pipeline.quotation_list') }}" class="btn btn-link">Cancel</a>
+</form>
+<script>
+function addLine(){
+  const tbody = document.querySelector('#lines tbody');
+  const row = tbody.rows[0].cloneNode(true);
+  row.querySelectorAll('input').forEach(i => { i.value = i.name === 'qty' ? '1' : (i.name === 'vat_rate' ? '0' : ''); });
+  tbody.appendChild(row);
+}
+document.getElementById('lines').addEventListener('change', function(e){
+  if (e.target.name === 'item_id') {
+    const price = e.target.selectedOptions[0].dataset.price || 0;
+    e.target.closest('tr').querySelector('[name=unit_price]').value = price;
+  }
+});
+</script>
+{% endblock %}

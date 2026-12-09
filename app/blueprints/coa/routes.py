@@ -3,7 +3,9 @@ from flask_login import login_required, current_user
 
 from app.extensions import db
 from app.models.coa import Account, ACCOUNT_TYPES
+from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS
 from app.services.gl_service import account_balance
+from app.utils import roles_required
 
 bp = Blueprint("coa", __name__)
 
@@ -21,6 +23,7 @@ def index():
 
 @bp.route("/new", methods=["GET", "POST"])
 @login_required
+@roles_required(ROLE_ADMIN, ROLE_ACCOUNTS)
 def new():
     if request.method == "POST":
         code = request.form.get("code", "").strip()

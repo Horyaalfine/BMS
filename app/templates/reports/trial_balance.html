@@ -1,7 +1,10 @@
 {% extends "shared/base.html" %}
 {% block title %}Trial Balance{% endblock %}
 {% block content %}
-<h3 class="mb-3">Trial Balance</h3>
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3>Trial Balance</h3>
+  <a href="{{ url_for('reports.trial_balance_export') }}" class="btn btn-outline-success btn-sm">⬇ Export to Excel</a>
+</div>
 <div class="card"><div class="card-body">
 <table class="table table-sm">
   <thead><tr><th>Code</th><th>Account</th><th class="text-end">Debit</th><th class="text-end">Credit</th></tr></thead>

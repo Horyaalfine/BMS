@@ -55,6 +55,38 @@ def move_stock(company_id, item_id, location_id, direction, txn_type, qty, unit_
     return entry
 
 
+def adjust_stock_value(company_id, item_id, location_id, value_delta, txn_type="landed_cost", date=None, source_id=None):
+    """Add (or subtract, with a negative value_delta) value to an item's
+    stock balance at a location WITHOUT changing its quantity — used to
+    capitalise extra landed costs (customs, clearing) after the goods
+    were already received."""
+    bal_qty, bal_value = _last_balance(company_id, item_id, location_id)
+    new_value = bal_value + Decimal(value_delta)
+
+    entry = StockLedgerEntry(
+        company_id=company_id,
+        item_id=item_id,
+        location_id=location_id,
+        date=date or datetime.utcnow().date(),
+        direction=IN if value_delta >= 0 else OUT,
+        txn_type=txn_type,
+        source_id=source_id,
+        qty=Decimal("0"),
+        unit_cost=Decimal("0"),
+        value=Decimal(value_delta),
+        balance_qty=bal_qty,
+        balance_value=new_value,
+    )
+    db.session.add(entry)
+    return entry
+
+
+def current_balance(company_id, item_id, location_id):
+    """Current (qty, value) for one item/location, e.g. to value a
+    reconciliation or landed-cost apportionment."""
+    return _last_balance(company_id, item_id, location_id)
+
+
 def stock_on_hand(company_id, item_id=None, location_id=None):
     """Returns list of (item_id, location_id, qty, value) current balances."""
     from sqlalchemy import func

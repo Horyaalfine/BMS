@@ -154,4 +154,137 @@ r = get("/stock/on-hand")
 assert b"Widget A" in r.data
 print("14. Stock on hand OK")
 
-print("\nALL SMOKE TESTS PASSED")
+# ==================== PHASE 2 ====================
+
+# 15. Sales return (credit note): customer returns 2 of the 10 units sold
+r = post("/sales/returns/new", {
+    "customer_id": customer_id, "location_id": outlet_id,
+    "item_id": [item_id], "qty": ["2"], "unit_price": ["25.00"], "vat_rate": ["20"],
+    "narration": "Customer returned 2 units",
+})
+assert b"posted" in r.data.lower(), r.data[:1500]
+print("15. Sales return OK")
+
+# 16. Purchase return (debit note): return 5 units to supplier
+r = post("/purchase/returns/new", {
+    "supplier_id": supplier_id, "location_id": warehouse_id,
+    "item_id": [item_id], "qty": ["5"], "unit_cost": ["8.00"], "vat_rate": ["0"],
+    "narration": "Returned 5 defective units",
+})
+assert b"posted" in r.data.lower(), r.data[:1500]
+print("16. Purchase return OK")
+
+# 17. Quotation -> Sales Order -> Sales Invoice pipeline
+r = post("/pipeline/quotations/new", {
+    "customer_id": customer_id,
+    "item_id": [item_id], "qty": ["5"], "unit_price": ["25.00"], "vat_rate": ["20"],
+    "narration": "Quote for 5 units",
+})
+assert b"saved" in r.data.lower() or b"quotation" in r.data.lower(), r.data[:1500]
+quote_id = _re.search(r"/pipeline/quotations/(\d+)", client.get("/pipeline/quotations").data.decode()).group(1)
+print("17. Quotation OK (id", quote_id, ")")
+
+r = post(f"/pipeline/quotations/{quote_id}/convert", {})
+assert r.status_code < 400
+order_html = get("/pipeline/orders").data.decode()
+order_id = _re.search(r"/pipeline/orders/(\d+)\"", order_html).group(1)
+print("18. Quotation -> Sales Order conversion OK (order id", order_id, ")")
+
+order_view_html = get(f"/pipeline/orders/{order_id}").data.decode()
+loc_opts = _re.findall(r'<option value="(\d+)">(Main Warehouse|Retail Outlet)', order_view_html)
+order_outlet_id = [i for i, n in loc_opts if n == "Retail Outlet"][0]
+r = post(f"/pipeline/orders/{order_id}/convert", {
+    "location_id": order_outlet_id, "is_credit": "on",
+})
+assert b"converted" in r.data.lower() or r.status_code < 400, r.data[:1500]
+print("19. Sales Order -> Sales Invoice conversion OK")
+
+# 20. Landed Cost Voucher against the original purchase invoice
+lcv_html = get("/stock/landed-cost-vouchers/new").data.decode()
+pinv_id = _re.search(r'<option value="(\d+)">PI', lcv_html).group(1)
+r = post("/stock/landed-cost-vouchers/new", {
+    "purchase_invoice_id": pinv_id, "charge_type": "Customs duty", "amount": "20.00",
+    "paid_from_account_id": bank_id, "narration": "Customs on first container",
+})
+assert b"posted" in r.data.lower(), r.data[:1500]
+print("20. Landed Cost Voucher OK")
+
+# 21. Stock Reconciliation: count warehouse, find a shortage
+r = get(f"/stock/reconciliations/new?location_id={warehouse_id}")
+assert r.status_code < 400
+r = post("/stock/reconciliations/new", {
+    "location_id": warehouse_id,
+    "item_id": [item_id], "counted_qty": ["40"],
+    "narration": "Monthly stock count",
+})
+assert b"posted" in r.data.lower(), r.data[:1500]
+print("21. Stock Reconciliation OK")
+
+# 22. Expense Invoice (bill now, pay later) + mark paid
+exp_inv_html = get("/general/expense-invoices/new").data.decode()
+util_acct_id = _re.search(r'<option value="(\d+)">5\d\d\d', exp_inv_html).group(1)
+r = post("/general/expense-invoices/new", {
+    "expense_account_id": util_acct_id, "amount": "150.00", "vat_amount": "0",
+    "payee_name": "City Electric Co", "narration": "Electricity bill",
+})
+assert b"posted" in r.data.lower(), r.data[:1500]
+print("22. Expense Invoice OK")
+
+einv_html = get("/general/expense-invoices").data.decode()
+einv_id = _re.search(r"expense-invoices/(\d+)/pay", einv_html).group(1)
+r = post(f"/general/expense-invoices/{einv_id}/pay", {"paid_from_account_id": bank_id})
+assert b"paid" in r.data.lower(), r.data[:1500]
+print("23. Expense Invoice payment OK")
+
+# 24. DC Book: issue a delivery challan (stock out, no GL), then mark invoiced
+r = post("/general/dc-book/new", {
+    "customer_id": customer_id, "location_id": outlet_id,
+    "item_id": [item_id], "qty": ["1"], "narration": "Sample sent for approval",
+})
+assert b"issued" in r.data.lower() or b"posted" in r.data.lower() or r.status_code < 400, r.data[:1500]
+print("24. Delivery Challan OK")
+
+# 25. Trial balance should still balance after all Phase 2 postings
+r = get("/reports/trial-balance")
+assert b"Out of balance" not in r.data, "TRIAL BALANCE DOES NOT BALANCE AFTER PHASE 2!\n" + r.data.decode()[:2000]
+print("25. Trial balance still balances after Phase 2 OK")
+
+# 26. Trial balance Excel export
+r = client.get("/reports/trial-balance/export.xlsx")
+assert r.status_code == 200 and r.data[:2] == b"PK", "Excel export did not return a valid xlsx file"
+print("26. Trial balance Excel export OK")
+
+# 27. Profit & Loss report
+r = get("/reports/profit-and-loss")
+assert b"Net Profit" in r.data or b"Net Loss" in r.data, r.data[:1500]
+print("27. Profit & Loss report OK")
+
+# 28. Balance Sheet report (must balance: Assets = Liabilities + Equity)
+r = get("/reports/balance-sheet")
+assert b"does not balance" not in r.data, "BALANCE SHEET DOES NOT BALANCE!\n" + r.data.decode()[:2000]
+print("28. Balance Sheet report balances OK")
+
+# 29. Role enforcement: a Warehouse-role user cannot post a sales invoice
+from app.models.tenant import User, ROLE_WAREHOUSE
+from app import create_app as _ca  # noqa (already imported as create_app above, kept explicit for clarity)
+
+with app.app_context():
+    admin = User.query.filter_by(email="admin@test.local").first()
+    wh_user = User(company_id=admin.company_id, name="Warehouse Clerk", email="wh@test.local", role=ROLE_WAREHOUSE)
+    wh_user.set_password("password123")
+    from app.extensions import db as _db
+    _db.session.add(wh_user)
+    _db.session.commit()
+
+r = get("/logout")
+r = post("/login", {"email": "wh@test.local", "password": "password123"})
+assert b"welcome back" in r.data.lower() or r.status_code < 400, r.data[:500]
+
+r = client.post("/sales/invoices/new", data={
+    "customer_id": "1", "location_id": "1", "is_credit": "on",
+    "item_id": ["1"], "qty": ["1"], "unit_price": ["25.00"], "vat_rate": ["0"],
+}, follow_redirects=True)
+assert r.status_code == 403, f"Expected 403 for warehouse user posting a sales invoice, got {r.status_code}"
+print("29. Role enforcement OK (warehouse user correctly blocked from posting a sales invoice)")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2)")

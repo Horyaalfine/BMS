@@ -1,0 +1,50 @@
+{% extends "shared/base.html" %}
+{% block title %}Team / Users{% endblock %}
+{% block content %}
+<h3 class="mb-3">Team / Users</h3>
+<p class="text-secondary">Add a user for each team member and assign them a role. A role controls which transactions they can create: <strong>Admin</strong> can do everything; <strong>Accounts</strong> handles expenses, fund transfers, journals, depositors, chart of accounts and expense invoices; <strong>Sales</strong> handles sales invoices, quotations, sales orders, receipts and customers; <strong>Warehouse</strong> handles purchase invoices, stock transfers, landed cost, stock reconciliation, items and suppliers. Everyone can view reports.</p>
+
+<div class="row">
+  <div class="col-md-5">
+    <div class="card"><div class="card-body">
+      <h6>Add a user</h6>
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-2"><label class="form-label">Name</label><input name="name" class="form-control" required></div>
+        <div class="mb-2"><label class="form-label">Email</label><input type="email" name="email" class="form-control" required></div>
+        <div class="mb-2"><label class="form-label">Password</label><input type="password" name="password" class="form-control" required></div>
+        <div class="mb-2"><label class="form-label">Role</label>
+          <select name="role" class="form-select" required>
+            {% for r in roles %}<option value="{{ r }}">{{ r|capitalize }}</option>{% endfor %}
+          </select>
+        </div>
+        <button class="btn btn-primary">Add user</button>
+      </form>
+    </div></div>
+  </div>
+  <div class="col-md-7">
+    <div class="card"><div class="card-body">
+      <h6>Existing users</h6>
+      <table class="table table-sm">
+        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+        {% for u in rows %}
+          <tr>
+            <td>{{ u.name }}</td><td>{{ u.email }}</td><td>{{ u.role|capitalize }}</td>
+            <td><span class="badge text-bg-{{ 'success' if u.is_active else 'secondary' }}">{{ 'active' if u.is_active else 'inactive' }}</span></td>
+            <td>
+              {% if u.id != current_user.id %}
+              <form method="post" action="{{ url_for('setup.user_toggle_active', user_id=u.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn-sm btn-outline-secondary">{{ 'Deactivate' if u.is_active else 'Activate' }}</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

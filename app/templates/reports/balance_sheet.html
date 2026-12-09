@@ -1,0 +1,47 @@
+{% extends "shared/base.html" %}
+{% block title %}Balance Sheet{% endblock %}
+{% block content %}
+<h3 class="mb-3">Balance Sheet</h3>
+<div class="row">
+  <div class="col-md-6">
+    <div class="card mb-3"><div class="card-body">
+      <h6 class="text-secondary">Assets</h6>
+      <table class="table table-sm">
+        <tbody>
+        {% for r in asset_rows %}
+          <tr><td>{{ r.account.code }} — {{ r.account.name }}</td><td class="text-end">{{ "%.2f"|format(r.amount) }}</td></tr>
+        {% else %}<tr><td class="text-secondary">No assets posted yet.</td><td></td></tr>{% endfor %}
+        </tbody>
+        <tfoot><tr><th>Total Assets</th><th class="text-end">{{ "%.2f"|format(total_assets) }}</th></tr></tfoot>
+      </table>
+    </div></div>
+  </div>
+  <div class="col-md-6">
+    <div class="card mb-3"><div class="card-body">
+      <h6 class="text-secondary">Liabilities</h6>
+      <table class="table table-sm">
+        <tbody>
+        {% for r in liability_rows %}
+          <tr><td>{{ r.account.code }} — {{ r.account.name }}</td><td class="text-end">{{ "%.2f"|format(r.amount) }}</td></tr>
+        {% else %}<tr><td class="text-secondary">No liabilities posted yet.</td><td></td></tr>{% endfor %}
+        </tbody>
+        <tfoot><tr><th>Total Liabilities</th><th class="text-end">{{ "%.2f"|format(total_liabilities) }}</th></tr></tfoot>
+      </table>
+
+      <h6 class="text-secondary mt-3">Equity</h6>
+      <table class="table table-sm">
+        <tbody>
+        {% for r in equity_rows %}
+          <tr><td>{{ r.account.code }} — {{ r.account.name }}</td><td class="text-end">{{ "%.2f"|format(r.amount) }}</td></tr>
+        {% else %}<tr><td class="text-secondary">No equity posted yet.</td><td></td></tr>{% endfor %}
+          <tr><td><em>Retained profit / loss for the period</em></td><td class="text-end">{{ "%.2f"|format(net_profit) }}</td></tr>
+        </tbody>
+        <tfoot><tr><th>Total Equity</th><th class="text-end">{{ "%.2f"|format(total_equity) }}</th></tr></tfoot>
+      </table>
+    </div></div>
+  </div>
+</div>
+{% if not balances %}
+  <div class="alert alert-danger">Balance sheet does not balance: Assets {{ "%.2f"|format(total_assets) }} vs Liabilities + Equity {{ "%.2f"|format(total_liabilities + total_equity) }}.</div>
+{% endif %}
+{% endblock %}

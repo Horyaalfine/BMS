@@ -3,6 +3,8 @@ from flask_login import login_required, current_user
 
 from app.extensions import db
 from app.models.masters import Item, Customer, Supplier, Depositor, StockLocation
+from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES, ROLE_WAREHOUSE
+from app.utils import require_role
 
 bp = Blueprint("masters", __name__)
 
@@ -17,6 +19,7 @@ def _next_code(model, company_id, prefix, width=4):
 @login_required
 def items():
     if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
         code = request.form.get("code") or _next_code(Item, current_user.company_id, "ITM")
         item = Item(
             company_id=current_user.company_id,
@@ -42,6 +45,7 @@ def items():
 @login_required
 def customers():
     if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_SALES, ROLE_ACCOUNTS)
         code = request.form.get("code") or _next_code(Customer, current_user.company_id, "CUS")
         c = Customer(
             company_id=current_user.company_id,
@@ -66,6 +70,7 @@ def customers():
 @login_required
 def suppliers():
     if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
         code = request.form.get("code") or _next_code(Supplier, current_user.company_id, "SUP")
         s = Supplier(
             company_id=current_user.company_id,
@@ -91,6 +96,7 @@ def suppliers():
 @login_required
 def depositors():
     if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_ACCOUNTS)
         code = request.form.get("code") or _next_code(Depositor, current_user.company_id, "DEP")
         d = Depositor(
             company_id=current_user.company_id,
@@ -113,6 +119,7 @@ def depositors():
 @login_required
 def locations():
     if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
         loc = StockLocation(
             company_id=current_user.company_id,
             name=request.form.get("name", "").strip(),

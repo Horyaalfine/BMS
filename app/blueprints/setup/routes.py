@@ -7,7 +7,9 @@ from flask_login import login_required, current_user
 from app.extensions import db
 from app.models.coa import Account, CONTROL_CUSTOMER, CONTROL_SUPPLIER, CONTROL_DEPOSITOR, CONTROL_STOCK
 from app.models.masters import Customer, Supplier, Depositor, Item, StockLocation
+from app.models.tenant import ROLE_ADMIN, ROLES, User
 from app.services import gl_service, stock_service
+from app.utils import roles_required
 
 bp = Blueprint("setup", __name__, url_prefix="/setup")
 
@@ -21,6 +23,7 @@ def _dec(value, default="0"):
 
 @bp.route("/startup", methods=["GET", "POST"])
 @login_required
+@roles_required(ROLE_ADMIN)
 def startup():
     company = current_user.company
 
@@ -148,3 +151,52 @@ def startup():
         items=items,
         locations=locations,
     )
+
+
+# ---------------- Team / Users (admin only) ----------------
+@bp.route("/users", methods=["GET", "POST"])
+@login_required
+@roles_required(ROLE_ADMIN)
+def users():
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+        role = request.form.get("role")
+
+        if not all([name, email, password]) or role not in ROLES:
+            flash("Name, email, password and a valid role are required.", "danger")
+            return redirect(url_for("setup.users"))
+
+        if User.query.filter_by(email=email).first():
+            flash("That email is already registered.", "danger")
+            return redirect(url_for("setup.users"))
+
+        user = User(
+            company_id=current_user.company_id,
+            name=name,
+            email=email,
+            role=role,
+        )
+        user.set_password(password)
+        db.session.add(user)
+        db.session.commit()
+        flash(f"User {name} ({role}) added.", "success")
+        return redirect(url_for("setup.users"))
+
+    rows = User.query.filter_by(company_id=current_user.company_id).order_by(User.name).all()
+    return render_template("shared/users.html", rows=rows, roles=ROLES)
+
+
+@bp.route("/users/<int:user_id>/toggle-active", methods=["POST"])
+@login_required
+@roles_required(ROLE_ADMIN)
+def user_toggle_active(user_id):
+    user = User.query.filter_by(id=user_id, company_id=current_user.company_id).first_or_404()
+    if user.id == current_user.id:
+        flash("You can't deactivate your own account.", "danger")
+        return redirect(url_for("setup.users"))
+    user.is_active = not user.is_active
+    db.session.commit()
+    flash(f"User {user.name} {'activated' if user.is_active else 'deactivated'}.", "success")
+    return redirect(url_for("setup.users"))

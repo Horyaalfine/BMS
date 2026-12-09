@@ -1,0 +1,32 @@
+{% extends "shared/base.html" %}
+{% block title %}Profit & Loss{% endblock %}
+{% block content %}
+<h3 class="mb-3">Profit &amp; Loss</h3>
+<div class="card"><div class="card-body">
+<h6 class="text-secondary">Income</h6>
+<table class="table table-sm">
+  <tbody>
+  {% for r in income_rows %}
+    <tr><td>{{ r.account.code }} — {{ r.account.name }}</td><td class="text-end">{{ "%.2f"|format(r.amount) }}</td></tr>
+  {% else %}<tr><td class="text-secondary">No income posted yet.</td><td></td></tr>{% endfor %}
+  </tbody>
+  <tfoot><tr><th>Total Income</th><th class="text-end">{{ "%.2f"|format(total_income) }}</th></tr></tfoot>
+</table>
+
+<h6 class="text-secondary mt-4">Expenses</h6>
+<table class="table table-sm">
+  <tbody>
+  {% for r in expense_rows %}
+    <tr><td>{{ r.account.code }} — {{ r.account.name }}</td><td class="text-end">{{ "%.2f"|format(r.amount) }}</td></tr>
+  {% else %}<tr><td class="text-secondary">No expenses posted yet.</td><td></td></tr>{% endfor %}
+  </tbody>
+  <tfoot><tr><th>Total Expenses</th><th class="text-end">{{ "%.2f"|format(total_expense) }}</th></tr></tfoot>
+</table>
+
+<hr>
+<div class="d-flex justify-content-between">
+  <h5>Net {{ "Profit" if net_profit >= 0 else "Loss" }}</h5>
+  <h5 class="{{ 'text-success' if net_profit >= 0 else 'text-danger' }}">{{ "%.2f"|format(net_profit) }}</h5>
+</div>
+</div></div>
+{% endblock %}

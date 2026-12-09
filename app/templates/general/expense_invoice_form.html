@@ -1,0 +1,29 @@
+{% extends "shared/base.html" %}
+{% block title %}New Expense Invoice{% endblock %}
+{% block content %}
+<h3 class="mb-3">New Expense Invoice</h3>
+<p class="text-secondary">Record a bill you owe now and will pay later (rent, utilities, a supplier service invoice). Posts a payable immediately; mark it paid from the list once it's settled.</p>
+<form method="post" class="card p-3" style="max-width:560px;">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="mb-2"><label class="form-label">Expense account</label>
+    <select name="expense_account_id" class="form-select" required>
+      {% for a in accounts %}<option value="{{ a.id }}">{{ a.code }} — {{ a.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="mb-2"><label class="form-label">Supplier (optional)</label>
+    <select name="supplier_id" class="form-select">
+      <option value="">— none —</option>
+      {% for s in suppliers %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="mb-2"><label class="form-label">Payee name (if no supplier)</label><input name="payee_name" class="form-control"></div>
+  <div class="row g-2">
+    <div class="col-6 mb-2"><label class="form-label">Amount</label><input type="number" step="0.01" name="amount" class="form-control" required></div>
+    <div class="col-6 mb-2"><label class="form-label">VAT amount</label><input type="number" step="0.01" name="vat_amount" class="form-control" value="0"></div>
+  </div>
+  <div class="mb-2"><label class="form-label">Due date</label><input type="date" name="due_date" class="form-control"></div>
+  <div class="mb-2"><label class="form-label">Narration</label><input name="narration" class="form-control"></div>
+  <button class="btn btn-primary">Post invoice</button>
+  <a href="{{ url_for('general.expense_invoice_list') }}" class="btn btn-link">Cancel</a>
+</form>
+{% endblock %}

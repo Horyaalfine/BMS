@@ -5,11 +5,15 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_required, current_user
 
 from app.extensions import db
-from app.models.coa import Account, ACCOUNT_TYPES
-from app.models.general import ExpenseEntry, FundTransfer
+from app.models.coa import Account, ACCOUNT_TYPES, CONTROL_SUPPLIER, CONTROL_BANK, CONTROL_CASH
+from app.models.masters import Customer, Item, StockLocation, Supplier
+from app.models.general import ExpenseEntry, ExpenseInvoice, FundTransfer, UNPAID, PAID
 from app.models.gl import JournalEntry
-from app.services import gl_service
+from app.models.dc_book import DeliveryChallan, DeliveryChallanLine, DC_OPEN, DC_INVOICED, DC_RETURNED
+from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES, ROLE_WAREHOUSE
+from app.services import gl_service, stock_service
 from app.services.numbering import next_number
+from app.utils import require_role, roles_required
 
 bp = Blueprint("general", __name__)
 
@@ -31,6 +35,7 @@ def expense_list():
 def expense_new():
     accounts = _accounts()
     if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_ACCOUNTS)
         expense_account_id = int(request.form["expense_account_id"])
         paid_from_account_id = int(request.form["paid_from_account_id"])
         amount = Decimal(request.form["amount"])
@@ -64,6 +69,111 @@ def expense_new():
     return render_template("general/expense_form.html", accounts=accounts)
 
 
+# ---------------- Expense Invoice (bill payable later) ----------------
+@bp.route("/expense-invoices")
+@login_required
+def expense_invoice_list():
+    rows = ExpenseInvoice.query.filter_by(company_id=current_user.company_id).order_by(ExpenseInvoice.id.desc()).all()
+    cash_bank = [a for a in _accounts() if a.control_type in (CONTROL_BANK, CONTROL_CASH)]
+    return render_template("general/expense_invoice_list.html", rows=rows, cash_bank=cash_bank)
+
+
+@bp.route("/expense-invoices/new", methods=["GET", "POST"])
+@login_required
+def expense_invoice_new():
+    accounts = [a for a in _accounts() if a.type == "expense"]
+    suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
+
+    if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_ACCOUNTS)
+        expense_account_id = int(request.form["expense_account_id"])
+        supplier_id = request.form.get("supplier_id") or None
+        amount = Decimal(request.form["amount"])
+        vat_amount = Decimal(request.form.get("vat_amount") or 0)
+        due_date = request.form.get("due_date") or None
+
+        invoice = ExpenseInvoice(
+            company_id=current_user.company_id,
+            number=next_number(ExpenseInvoice, current_user.company_id, "expense_invoice"),
+            date=datetime.utcnow().date(),
+            due_date=datetime.strptime(due_date, "%Y-%m-%d").date() if due_date else None,
+            supplier_id=int(supplier_id) if supplier_id else None,
+            payee_name=request.form.get("payee_name"),
+            expense_account_id=expense_account_id,
+            amount=amount,
+            vat_amount=vat_amount,
+            total=amount + vat_amount,
+            narration=request.form.get("narration"),
+            created_by=current_user.id,
+        )
+        db.session.add(invoice)
+        db.session.flush()
+
+        vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
+        lines = [gl_service.dr(expense_account_id, amount, memo=f"Expense invoice {invoice.number}")]
+        if vat_amount:
+            lines.append(gl_service.dr(vat_input.id, vat_amount, memo=f"VAT on {invoice.number}"))
+
+        if invoice.supplier_id:
+            supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
+            lines.append(gl_service.cr(
+                supplier_ctrl.id, invoice.total, partner_type="supplier", partner_id=invoice.supplier_id,
+                memo=f"Expense invoice {invoice.number}",
+            ))
+        else:
+            accruals = Account.query.filter_by(company_id=current_user.company_id, code="2300").first()
+            lines.append(gl_service.cr(accruals.id, invoice.total, memo=f"Expense invoice {invoice.number}"))
+
+        entry = gl_service.post_journal(
+            current_user.company_id, invoice.date, "expense_invoice", lines,
+            narration=invoice.narration or f"Expense invoice {invoice.number}",
+            source_id=invoice.id, created_by=current_user.id,
+        )
+        invoice.journal_entry_id = entry.id
+        db.session.commit()
+        flash(f"Expense invoice {invoice.number} posted (unpaid).", "success")
+        return redirect(url_for("general.expense_invoice_list"))
+
+    return render_template("general/expense_invoice_form.html", accounts=accounts, suppliers=suppliers)
+
+
+@bp.route("/expense-invoices/<int:invoice_id>/pay", methods=["POST"])
+@login_required
+@roles_required(ROLE_ADMIN, ROLE_ACCOUNTS)
+def expense_invoice_pay(invoice_id):
+    invoice = ExpenseInvoice.query.filter_by(id=invoice_id, company_id=current_user.company_id).first_or_404()
+    if invoice.status == PAID:
+        flash("This expense invoice is already paid.", "warning")
+        return redirect(url_for("general.expense_invoice_list"))
+
+    paid_from_account_id = int(request.form["paid_from_account_id"])
+
+    if invoice.supplier_id:
+        supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
+        payable_account_id = supplier_ctrl.id
+        partner_kwargs = {"partner_type": "supplier", "partner_id": invoice.supplier_id}
+    else:
+        accruals = Account.query.filter_by(company_id=current_user.company_id, code="2300").first()
+        payable_account_id = accruals.id
+        partner_kwargs = {}
+
+    lines = [
+        gl_service.dr(payable_account_id, invoice.total, memo=f"Payment of {invoice.number}", **partner_kwargs),
+        gl_service.cr(paid_from_account_id, invoice.total, memo=f"Payment of {invoice.number}"),
+    ]
+    entry = gl_service.post_journal(
+        current_user.company_id, datetime.utcnow().date(), "expense_invoice_payment", lines,
+        narration=f"Payment of expense invoice {invoice.number}", source_id=invoice.id, created_by=current_user.id,
+    )
+    invoice.status = PAID
+    invoice.paid_from_account_id = paid_from_account_id
+    invoice.paid_date = datetime.utcnow().date()
+    invoice.payment_journal_entry_id = entry.id
+    db.session.commit()
+    flash(f"Expense invoice {invoice.number} marked paid.", "success")
+    return redirect(url_for("general.expense_invoice_list"))
+
+
 # ---------------- Fund Transfer ----------------
 @bp.route("/fund-transfers")
 @login_required
@@ -77,6 +187,7 @@ def fund_transfer_list():
 def fund_transfer_new():
     accounts = _accounts()
     if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_ACCOUNTS)
         from_account_id = int(request.form["from_account_id"])
         to_account_id = int(request.form["to_account_id"])
         amount = Decimal(request.form["amount"])
@@ -126,6 +237,7 @@ def journal_list():
 def journal_new():
     accounts = _accounts()
     if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_ACCOUNTS)
         account_ids = request.form.getlist("account_id")
         sides = request.form.getlist("side")
         amounts = request.form.getlist("amount")
@@ -154,3 +266,92 @@ def journal_new():
             return redirect(url_for("general.journal_new"))
 
     return render_template("general/journal_form.html", accounts=accounts)
+
+
+# ---------------- DC Book (Delivery Challan) ----------------
+@bp.route("/dc-book")
+@login_required
+def dc_list():
+    rows = DeliveryChallan.query.filter_by(company_id=current_user.company_id).order_by(DeliveryChallan.id.desc()).all()
+    return render_template("general/dc_list.html", rows=rows)
+
+
+@bp.route("/dc-book/new", methods=["GET", "POST"])
+@login_required
+def dc_new():
+    customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+
+    if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_SALES, ROLE_WAREHOUSE)
+        customer_id = int(request.form["customer_id"])
+        location_id = int(request.form["location_id"])
+        item_ids = request.form.getlist("item_id")
+        qtys = request.form.getlist("qty")
+
+        if not item_ids:
+            flash("Add at least one line item.", "danger")
+            return redirect(url_for("general.dc_new"))
+
+        dc = DeliveryChallan(
+            company_id=current_user.company_id,
+            number=next_number(DeliveryChallan, current_user.company_id, "delivery_challan"),
+            date=datetime.utcnow().date(),
+            customer_id=customer_id,
+            location_id=location_id,
+            narration=request.form.get("narration"),
+            created_by=current_user.id,
+        )
+        db.session.add(dc)
+        db.session.flush()
+
+        for iid, qty in zip(item_ids, qtys):
+            qty = Decimal(qty)
+            if qty <= 0:
+                continue
+            db.session.add(DeliveryChallanLine(challan_id=dc.id, item_id=int(iid), qty=qty))
+            stock_service.move_stock(
+                current_user.company_id, int(iid), location_id, "out", "delivery_challan", qty, None,
+                source_id=dc.id,
+            )
+
+        db.session.commit()
+        flash(f"Delivery challan {dc.number} issued (stock moved, no invoice yet).", "success")
+        return redirect(url_for("general.dc_list"))
+
+    return render_template("general/dc_form.html", customers=customers, items=items, locations=locations)
+
+
+@bp.route("/dc-book/<int:dc_id>/return", methods=["POST"])
+@login_required
+@roles_required(ROLE_ADMIN, ROLE_SALES, ROLE_WAREHOUSE)
+def dc_return(dc_id):
+    dc = DeliveryChallan.query.filter_by(id=dc_id, company_id=current_user.company_id).first_or_404()
+    if dc.status != DC_OPEN:
+        flash("This delivery challan is already closed.", "danger")
+        return redirect(url_for("general.dc_list"))
+
+    for l in dc.lines:
+        stock_service.move_stock(
+            current_user.company_id, l.item_id, dc.location_id, "in", "delivery_challan_return", l.qty, None,
+            source_id=dc.id,
+        )
+    dc.status = DC_RETURNED
+    db.session.commit()
+    flash(f"Delivery challan {dc.number} marked returned — stock restored.", "success")
+    return redirect(url_for("general.dc_list"))
+
+
+@bp.route("/dc-book/<int:dc_id>/mark-invoiced", methods=["POST"])
+@login_required
+@roles_required(ROLE_ADMIN, ROLE_SALES, ROLE_WAREHOUSE)
+def dc_mark_invoiced(dc_id):
+    dc = DeliveryChallan.query.filter_by(id=dc_id, company_id=current_user.company_id).first_or_404()
+    if dc.status != DC_OPEN:
+        flash("This delivery challan is already closed.", "danger")
+        return redirect(url_for("general.dc_list"))
+    dc.status = DC_INVOICED
+    db.session.commit()
+    flash(f"Delivery challan {dc.number} marked invoiced. Remember to raise the matching Sales Invoice separately.", "success")
+    return redirect(url_for("general.dc_list"))

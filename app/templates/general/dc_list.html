@@ -1,0 +1,34 @@
+{% extends "shared/base.html" %}
+{% block title %}DC Book{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3>DC Book (Delivery Challans)</h3>
+  <a href="{{ url_for('general.dc_new') }}" class="btn btn-primary btn-sm">+ New delivery challan</a>
+</div>
+<p class="text-secondary">Goods sent out to a customer without an invoice yet (on approval, samples, inter-branch). Stock moves immediately; no accounting entry until invoiced or returned.</p>
+<div class="card"><div class="card-body">
+<table class="table table-sm table-hover">
+  <thead><tr><th>No.</th><th>Date</th><th>Customer</th><th>Location</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for d in rows %}
+    <tr>
+      <td>{{ d.number }}</td><td>{{ d.date }}</td><td>{{ d.customer.name }}</td><td>{{ d.location.name }}</td>
+      <td><span class="badge text-bg-{{ 'success' if d.status=='invoiced' else ('secondary' if d.status=='returned' else 'warning') }}">{{ d.status }}</span></td>
+      <td>
+      {% if d.status == 'open' %}
+        <form method="post" action="{{ url_for('general.dc_mark_invoiced', dc_id=d.id) }}" class="d-inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-sm btn-outline-primary">Mark invoiced</button>
+        </form>
+        <form method="post" action="{{ url_for('general.dc_return', dc_id=d.id) }}" class="d-inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-sm btn-outline-secondary">Mark returned</button>
+        </form>
+      {% endif %}
+      </td>
+    </tr>
+  {% else %}<tr><td colspan="5" class="text-secondary">No delivery challans yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div></div>
+{% endblock %}

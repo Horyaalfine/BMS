@@ -1,0 +1,23 @@
+{% extends "shared/base.html" %}
+{% block title %}Quotations{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3>Quotations</h3>
+  <a href="{{ url_for('pipeline.quotation_new') }}" class="btn btn-primary btn-sm">+ New quotation</a>
+</div>
+<div class="card"><div class="card-body">
+<table class="table table-sm table-hover">
+  <thead><tr><th>No.</th><th>Date</th><th>Customer</th><th>Valid until</th><th class="text-end">Total</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for q in rows %}
+    <tr>
+      <td><a href="{{ url_for('pipeline.quotation_view', quotation_id=q.id) }}">{{ q.number }}</a></td>
+      <td>{{ q.date }}</td><td>{{ q.customer.name }}</td><td>{{ q.valid_until or "—" }}</td>
+      <td class="text-end">{{ "%.2f"|format(q.total) }}</td>
+      <td><span class="badge text-bg-{{ 'success' if q.status=='converted' else ('secondary' if q.status=='cancelled' else 'warning') }}">{{ q.status }}</span></td>
+    </tr>
+  {% else %}<tr><td colspan="6" class="text-secondary">No quotations yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div></div>
+{% endblock %}

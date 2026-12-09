@@ -1,0 +1,18 @@
+{% extends "shared/base.html" %}
+{% block title %}Landed Cost Vouchers{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3>Landed Cost Vouchers</h3>
+  <a href="{{ url_for('stock.lcv_new') }}" class="btn btn-primary btn-sm">+ New landed cost voucher</a>
+</div>
+<div class="card"><div class="card-body">
+<table class="table table-sm table-hover">
+  <thead><tr><th>No.</th><th>Date</th><th>Against invoice</th><th>Charge type</th><th class="text-end">Amount</th></tr></thead>
+  <tbody>
+  {% for v in rows %}
+    <tr><td>{{ v.number }}</td><td>{{ v.date }}</td><td>{{ v.purchase_invoice.number }}</td><td>{{ v.charge_type or "" }}</td><td class="text-end">{{ "%.2f"|format(v.amount) }}</td></tr>
+  {% else %}<tr><td colspan="5" class="text-secondary">No landed cost vouchers yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div></div>
+{% endblock %}

@@ -87,4 +87,5 @@ def default_chart_of_accounts():
         ("5500", "Bank Charges", EXPENSE, None),
         ("5600", "General & Admin Expenses", EXPENSE, None),
         ("5900", "Foreign Exchange Gain/Loss", EXPENSE, None),
+        ("5950", "Stock Adjustment / Variance", EXPENSE, None),
     ]
