@@ -367,4 +367,19 @@ r = client.post("/sales/invoices/new", data={
 assert r.status_code == 403, f"Expected 403 for warehouse user posting a sales invoice, got {r.status_code}"
 print("29. Role enforcement OK (warehouse user correctly blocked from posting a sales invoice)")
 
-print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2)")
+# 36. Dashboard regression check: a brand-new company that skips the startup
+#     wizard must still be able to reach the dashboard (it used to redirect
+#     back to /setup/startup forever, with no way out).
+r = get("/logout")
+r = post("/register", {
+    "company_name": "Second Co", "base_currency": "GBP",
+    "admin_name": "Second Admin", "email": "admin2@test.local", "password": "password123",
+})
+r = get("/setup/startup")  # land here per the registration redirect
+r = get("/")  # go straight to the dashboard without posting any opening balances
+assert r.status_code == 200, f"Dashboard unreachable after skipping startup: {r.status_code}"
+assert b"welcome back" in r.data.lower(), r.data[:1000]
+assert b"finish setting up" in r.data.lower(), "Expected a setup reminder banner on the dashboard"
+print("36. Dashboard reachable (no redirect loop) after skipping startup, with reminder banner OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3)")

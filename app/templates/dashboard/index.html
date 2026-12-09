@@ -1,35 +1,132 @@
 {% extends "shared/base.html" %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
-<h3 class="mb-3">Dashboard</h3>
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h3 class="mb-0">Welcome back, {{ current_user.name.split(" ")[0] }}</h3>
+    <div class="text-secondary small">{{ current_company.name if current_company else "" }} · {{ today.strftime("%A, %d %B %Y") }}</div>
+  </div>
+  <div class="d-none d-md-flex gap-2">
+    <a href="{{ url_for('sales.invoice_new') }}" class="btn btn-success btn-sm">+ Sales Invoice</a>
+    <a href="{{ url_for('purchase.invoice_new') }}" class="btn btn-primary btn-sm">+ Purchase Invoice</a>
+  </div>
+</div>
+
+{% if setup_incomplete and current_user.is_admin %}
+<div class="alert alert-warning d-flex justify-content-between align-items-center shadow-sm">
+  <div><strong>Finish setting up your business.</strong> Add your opening balances (banks, shareholders, customers, suppliers, stock) so your reports are accurate from day one.</div>
+  <a href="{{ url_for('setup.startup') }}" class="btn btn-sm btn-dark ms-3 text-nowrap">Go to Startup →</a>
+</div>
+{% endif %}
+
 <div class="row g-3 mb-4">
-  <div class="col-md-3"><div class="card card-metric p-3"><div class="text-secondary small">Cash &amp; Bank</div><div class="fs-4">£{{ "%.2f"|format(cash_total) }}</div></div></div>
-  <div class="col-md-3"><div class="card card-metric p-3"><div class="text-secondary small">Receivables (Customers)</div><div class="fs-4">£{{ "%.2f"|format(receivables) }}</div></div></div>
-  <div class="col-md-3"><div class="card card-metric p-3"><div class="text-secondary small">Payables (Suppliers)</div><div class="fs-4">£{{ "%.2f"|format(payables) }}</div></div></div>
-  <div class="col-md-3"><div class="card card-metric p-3"><div class="text-secondary small">Sales MTD</div><div class="fs-4">£{{ "%.2f"|format(sales_mtd_total) }}</div></div></div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card metric-card h-100"><div class="card-body">
+      <div class="metric-icon bg-primary-subtle text-primary">🏦</div>
+      <div class="text-secondary small mt-2">Cash &amp; Bank</div>
+      <div class="fs-5 fw-semibold">£{{ "{:,.2f}".format(cash_total) }}</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card metric-card h-100"><div class="card-body">
+      <div class="metric-icon bg-info-subtle text-info">👥</div>
+      <div class="text-secondary small mt-2">Receivables</div>
+      <div class="fs-5 fw-semibold">£{{ "{:,.2f}".format(receivables) }}</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card metric-card h-100"><div class="card-body">
+      <div class="metric-icon bg-danger-subtle text-danger">📦</div>
+      <div class="text-secondary small mt-2">Payables</div>
+      <div class="fs-5 fw-semibold">£{{ "{:,.2f}".format(payables) }}</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card metric-card h-100"><div class="card-body">
+      <div class="metric-icon bg-warning-subtle text-warning">🗃️</div>
+      <div class="text-secondary small mt-2">Stock Value</div>
+      <div class="fs-5 fw-semibold">£{{ "{:,.2f}".format(stock_value) }}</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card metric-card h-100"><div class="card-body">
+      <div class="metric-icon bg-success-subtle text-success">📈</div>
+      <div class="text-secondary small mt-2">Sales MTD</div>
+      <div class="fs-5 fw-semibold">£{{ "{:,.2f}".format(sales_mtd_total) }}</div>
+    </div></div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card metric-card h-100"><div class="card-body">
+      <div class="metric-icon bg-secondary-subtle text-secondary">🚚</div>
+      <div class="text-secondary small mt-2">Purchases MTD</div>
+      <div class="fs-5 fw-semibold">£{{ "{:,.2f}".format(purch_mtd_total) }}</div>
+    </div></div>
+  </div>
 </div>
 
 <div class="row g-3">
-  <div class="col-md-6">
-    <div class="card"><div class="card-body">
-      <h5>Recent sales invoices</h5>
-      <table class="table table-sm">
+  <div class="col-lg-7">
+    <div class="card h-100"><div class="card-body">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 class="mb-0">Recent sales invoices</h6>
+        <a href="{{ url_for('sales.invoice_list') }}" class="small">View all →</a>
+      </div>
+      <table class="table table-sm align-middle mb-0">
         <thead><tr><th>No.</th><th>Date</th><th>Customer</th><th class="text-end">Total</th></tr></thead>
         <tbody>
         {% for inv in recent_invoices %}
-          <tr><td><a href="{{ url_for('sales.invoice_view', invoice_id=inv.id) }}">{{ inv.number }}</a></td><td>{{ inv.date }}</td><td>{{ inv.customer.name }}</td><td class="text-end">{{ "%.2f"|format(inv.total) }}</td></tr>
-        {% else %}<tr><td colspan="4" class="text-secondary">No invoices yet.</td></tr>{% endfor %}
+          <tr>
+            <td><a href="{{ url_for('sales.invoice_view', invoice_id=inv.id) }}">{{ inv.number }}</a></td>
+            <td class="text-secondary">{{ inv.date }}</td>
+            <td>{{ inv.customer.name }}</td>
+            <td class="text-end fw-semibold">£{{ "{:,.2f}".format(inv.total) }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="4" class="text-secondary text-center py-4">No invoices yet — <a href="{{ url_for('sales.invoice_new') }}">create your first sale</a>.</td></tr>
+        {% endfor %}
         </tbody>
       </table>
     </div></div>
   </div>
-  <div class="col-md-6">
+
+  <div class="col-lg-5">
+    <div class="card mb-3"><div class="card-body">
+      <h6 class="mb-2">Sales — last 7 days</h6>
+      <canvas id="salesTrendChart" height="140"></canvas>
+    </div></div>
+
     <div class="card"><div class="card-body">
-      <h5>Purchases MTD</h5>
-      <div class="fs-3">£{{ "%.2f"|format(purch_mtd_total) }}</div>
-      <a href="{{ url_for('purchase.invoice_new') }}" class="btn btn-sm btn-outline-primary mt-2">+ New purchase invoice</a>
-      <a href="{{ url_for('sales.invoice_new') }}" class="btn btn-sm btn-outline-success mt-2">+ New sales invoice</a>
+      <h6 class="mb-3">Quick actions</h6>
+      <div class="d-grid gap-2">
+        <a href="{{ url_for('sales.invoice_new') }}" class="btn btn-outline-success btn-sm text-start">+ New Sales Invoice</a>
+        <a href="{{ url_for('purchase.invoice_new') }}" class="btn btn-outline-primary btn-sm text-start">+ New Purchase Invoice</a>
+        <a href="{{ url_for('sales.receipt_new') }}" class="btn btn-outline-secondary btn-sm text-start">+ Receipt Entry</a>
+        <a href="{{ url_for('reports.trial_balance') }}" class="btn btn-outline-dark btn-sm text-start">📊 View Trial Balance</a>
+      </div>
     </div></div>
   </div>
 </div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+new Chart(document.getElementById('salesTrendChart'), {
+  type: 'bar',
+  data: {
+    labels: {{ sales_trend_labels|tojson }},
+    datasets: [{
+      label: 'Sales',
+      data: {{ sales_trend_values|tojson }},
+      backgroundColor: '#198754',
+      borderRadius: 4,
+      maxBarThickness: 36,
+    }]
+  },
+  options: {
+    plugins: { legend: { display: false } },
+    scales: {
+      y: { beginAtZero: true, ticks: { callback: v => '£' + v } },
+    },
+  }
+});
+</script>
 {% endblock %}
