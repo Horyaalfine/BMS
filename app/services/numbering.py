@@ -23,6 +23,8 @@ PREFIXES = {
     "stock_reconciliation": "SRC",
     "expense_invoice": "EXI",
     "delivery_challan": "DC",
+    "proforma_invoice": "PFI",
+    "purchase_order": "PO",
 }
 
 

@@ -1,0 +1,44 @@
+{% extends "shared/base.html" %}
+{% block title %}Purchase Order {{ po.number }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between">
+  <h3>Purchase Order {{ po.number }}</h3>
+  <a href="{{ url_for('purchase.order_list') }}" class="btn btn-link">← Back</a>
+</div>
+<p class="text-secondary">{{ po.date }} · {{ po.supplier.name }} · expected {{ po.expected_date or "—" }} · <span class="badge text-bg-{{ 'success' if po.status=='converted' else 'warning' }}">{{ po.status }}</span></p>
+<div class="card"><div class="card-body">
+<table class="table table-sm">
+  <thead><tr><th>Item</th><th class="text-end">Qty</th><th class="text-end">Unit Cost</th><th class="text-end">VAT%</th><th class="text-end">Amount</th></tr></thead>
+  <tbody>
+  {% for l in po.lines %}
+    <tr><td>{{ l.item.name }}</td><td class="text-end">{{ l.qty }}</td><td class="text-end">{{ "%.2f"|format(l.unit_cost) }}</td><td class="text-end">{{ l.vat_rate }}</td><td class="text-end">{{ "%.2f"|format(l.amount) }}</td></tr>
+  {% endfor %}
+  </tbody>
+  <tfoot>
+    <tr><th colspan="4" class="text-end">Subtotal</th><th class="text-end">{{ "%.2f"|format(po.subtotal) }}</th></tr>
+    <tr><th colspan="4" class="text-end">VAT</th><th class="text-end">{{ "%.2f"|format(po.vat_amount) }}</th></tr>
+    <tr><th colspan="4" class="text-end">Total</th><th class="text-end">{{ "%.2f"|format(po.total) }}</th></tr>
+  </tfoot>
+</table>
+
+{% if po.status == 'open' %}
+<form method="post" action="{{ url_for('purchase.order_to_invoice', order_id=po.id) }}" class="border-top pt-3">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <h6>Goods received — convert to Purchase Invoice</h6>
+  <div class="row g-3 mb-3">
+    <div class="col-md-4">
+      <label class="form-label">Receiving into</label>
+      <select name="location_id" class="form-select" required>
+        {% for l in locations %}<option value="{{ l.id }}">{{ l.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-4"><label class="form-label">Transport (if any)</label><input type="number" step="0.01" name="transport_amount" class="form-control" value="0"></div>
+    <div class="col-md-4"><label class="form-label">Other charges (if any)</label><input type="number" step="0.01" name="other_charges" class="form-control" value="0"></div>
+  </div>
+  <button class="btn btn-success">Convert to Purchase Invoice</button>
+</form>
+{% elif po.purchase_invoice_id %}
+  <a href="{{ url_for('purchase.invoice_view', invoice_id=po.purchase_invoice_id) }}" class="btn btn-outline-primary">View resulting invoice</a>
+{% endif %}
+</div></div>
+{% endblock %}

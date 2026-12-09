@@ -5,8 +5,11 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_required, current_user
 
 from app.extensions import db
-from app.models.coa import Account, CONTROL_CUSTOMER, CONTROL_SUPPLIER, CONTROL_DEPOSITOR, CONTROL_STOCK
-from app.models.masters import Customer, Supplier, Depositor, Item, StockLocation
+from app.models.coa import (
+    Account, CONTROL_CUSTOMER, CONTROL_SUPPLIER, CONTROL_DEPOSITOR, CONTROL_STOCK,
+    CONTROL_SHAREHOLDER, CONTROL_BANK, ASSET,
+)
+from app.models.masters import Customer, Supplier, Depositor, Shareholder, Item, StockLocation
 from app.models.tenant import ROLE_ADMIN, ROLES, User
 from app.services import gl_service, stock_service
 from app.utils import roles_required
@@ -19,6 +22,24 @@ def _dec(value, default="0"):
         return Decimal(value) if value not in (None, "") else Decimal(default)
     except InvalidOperation:
         return Decimal(default)
+
+
+def _next_account_code(company_id, start):
+    """Find the next free account code at/after `start` (e.g. for a new
+    bank account created inline in the startup wizard)."""
+    n = int(start)
+    while Account.query.filter_by(company_id=company_id, code=str(n)).first():
+        n += 1
+    return str(n)
+
+
+def _next_master_code(model, company_id, prefix, width=4):
+    count = model.query.filter_by(company_id=company_id).count()
+    code = f"{prefix}{count + 1:0{width}d}"
+    while model.query.filter_by(company_id=company_id, code=code).first():
+        count += 1
+        code = f"{prefix}{count + 1:0{width}d}"
+    return code
 
 
 @bp.route("/startup", methods=["GET", "POST"])
@@ -43,6 +64,7 @@ def startup():
     customers = Customer.query.filter_by(company_id=company.id).order_by(Customer.code).all()
     suppliers = Supplier.query.filter_by(company_id=company.id).order_by(Supplier.code).all()
     depositors = Depositor.query.filter_by(company_id=company.id).order_by(Depositor.code).all()
+    shareholders = Shareholder.query.filter_by(company_id=company.id).order_by(Shareholder.code).all()
     items = Item.query.filter_by(company_id=company.id).order_by(Item.code).all()
     locations = StockLocation.query.filter_by(company_id=company.id).order_by(StockLocation.name).all()
 
@@ -54,7 +76,143 @@ def startup():
         total_dr = Decimal("0")
         total_cr = Decimal("0")
 
-        # 1. Plain + bank/cash accounts
+        # 0a. NEW bank accounts created inline ----------------------------------
+        new_bank_names = request.form.getlist("new_bank_name")
+        new_bank_amounts = request.form.getlist("new_bank_amount")
+        new_bank_sides = request.form.getlist("new_bank_side")
+        for name, amount, side in zip(new_bank_names, new_bank_amounts, new_bank_sides):
+            name = (name or "").strip()
+            if not name:
+                continue
+            amount = _dec(amount)
+            code = _next_account_code(company.id, "1011")
+            acct = Account(company_id=company.id, code=code, name=name, type=ASSET, control_type=CONTROL_BANK)
+            db.session.add(acct)
+            db.session.flush()
+            if amount != 0:
+                if side == "cr":
+                    lines.append(gl_service.cr(acct.id, amount, memo=f"Opening balance: {name}"))
+                    total_cr += amount
+                else:
+                    lines.append(gl_service.dr(acct.id, amount, memo=f"Opening balance: {name}"))
+                    total_dr += amount
+
+        # 0b. NEW shareholders created inline ------------------------------------
+        shareholder_ctrl = Account.query.filter_by(company_id=company.id, control_type=CONTROL_SHAREHOLDER).first()
+        new_sh_names = request.form.getlist("new_shareholder_name")
+        new_sh_shares = request.form.getlist("new_shareholder_shares")
+        new_sh_amounts = request.form.getlist("new_shareholder_amount")
+        for name, shares, amount in zip(new_sh_names, new_sh_shares, new_sh_amounts):
+            name = (name or "").strip()
+            if not name:
+                continue
+            amount = _dec(amount)
+            sh = Shareholder(
+                company_id=company.id,
+                code=_next_master_code(Shareholder, company.id, "SH"),
+                name=name,
+                shares_percent=_dec(shares, "0") if shares else None,
+                opening_balance=amount,
+                opening_balance_side="cr",
+            )
+            db.session.add(sh)
+            db.session.flush()
+            if amount != 0 and shareholder_ctrl:
+                lines.append(gl_service.cr(
+                    shareholder_ctrl.id, amount, partner_type="shareholder", partner_id=sh.id,
+                    memo=f"Capital invested: {name}",
+                ))
+                total_cr += amount
+
+        # 0c. NEW customers created inline ---------------------------------------
+        customer_ctrl_new = Account.query.filter_by(company_id=company.id, control_type=CONTROL_CUSTOMER).first()
+        new_cust_names = request.form.getlist("new_customer_name")
+        new_cust_phones = request.form.getlist("new_customer_phone")
+        new_cust_amounts = request.form.getlist("new_customer_amount")
+        for name, phone, amount in zip(new_cust_names, new_cust_phones, new_cust_amounts):
+            name = (name or "").strip()
+            if not name:
+                continue
+            amount = _dec(amount)
+            cust = Customer(
+                company_id=company.id,
+                code=_next_master_code(Customer, company.id, "C"),
+                name=name,
+                phone=phone,
+                opening_balance=amount,
+                opening_balance_side="dr",
+            )
+            db.session.add(cust)
+            db.session.flush()
+            if amount != 0 and customer_ctrl_new:
+                lines.append(gl_service.dr(
+                    customer_ctrl_new.id, amount, partner_type="customer", partner_id=cust.id,
+                    memo=f"Opening balance: {name}",
+                ))
+                total_dr += amount
+
+        # 0d. NEW suppliers created inline ---------------------------------------
+        supplier_ctrl_new = Account.query.filter_by(company_id=company.id, control_type=CONTROL_SUPPLIER).first()
+        new_sup_names = request.form.getlist("new_supplier_name")
+        new_sup_phones = request.form.getlist("new_supplier_phone")
+        new_sup_amounts = request.form.getlist("new_supplier_amount")
+        for name, phone, amount in zip(new_sup_names, new_sup_phones, new_sup_amounts):
+            name = (name or "").strip()
+            if not name:
+                continue
+            amount = _dec(amount)
+            sup = Supplier(
+                company_id=company.id,
+                code=_next_master_code(Supplier, company.id, "S"),
+                name=name,
+                phone=phone,
+                opening_balance=amount,
+                opening_balance_side="cr",
+            )
+            db.session.add(sup)
+            db.session.flush()
+            if amount != 0 and supplier_ctrl_new:
+                lines.append(gl_service.cr(
+                    supplier_ctrl_new.id, amount, partner_type="supplier", partner_id=sup.id,
+                    memo=f"Opening balance: {name}",
+                ))
+                total_cr += amount
+
+        # 0e. NEW stock items created inline -------------------------------------
+        new_stock_names = request.form.getlist("new_stock_name")
+        new_stock_units = request.form.getlist("new_stock_unit")
+        new_stock_locations = request.form.getlist("new_stock_location_id")
+        new_stock_qtys = request.form.getlist("new_stock_qty")
+        new_stock_costs = request.form.getlist("new_stock_cost")
+        new_stock_total = Decimal("0")
+        for name, unit, loc_id, qty, cost in zip(
+            new_stock_names, new_stock_units, new_stock_locations, new_stock_qtys, new_stock_costs
+        ):
+            name = (name or "").strip()
+            if not name or not loc_id:
+                continue
+            qty = _dec(qty)
+            cost = _dec(cost)
+            item = Item(
+                company_id=company.id,
+                code=_next_master_code(Item, company.id, "ITM"),
+                name=name,
+                unit=unit or "pcs",
+                cost_price=cost,
+            )
+            db.session.add(item)
+            db.session.flush()
+            if qty != 0:
+                stock_service.move_stock(
+                    company.id, item.id, int(loc_id), "in", "opening", qty, cost,
+                    date=datetime.utcnow().date(),
+                )
+                new_stock_total += qty * cost
+        if new_stock_total != 0 and stock_account:
+            lines.append(gl_service.dr(stock_account.id, new_stock_total, memo="Opening stock value (new items)"))
+            total_dr += new_stock_total
+
+        # 1. Plain + bank/cash accounts (existing, pre-seeded)
         for acct in list(bank_cash_accounts) + list(plain_accounts):
             amount = _dec(request.form.get(f"acct_{acct.id}"))
             side = request.form.get(f"acct_{acct.id}_side", "dr")
@@ -99,6 +257,17 @@ def startup():
             total_cr += amount
             dep.opening_balance = amount
             dep.opening_balance_side = "cr"
+
+        # 4b. Existing shareholders (credit = capital invested)
+        for sh in shareholders:
+            amount = _dec(request.form.get(f"sh_{sh.id}"))
+            if amount == 0:
+                continue
+            if shareholder_ctrl:
+                lines.append(gl_service.cr(shareholder_ctrl.id, amount, partner_type="shareholder", partner_id=sh.id, memo=f"Capital invested: {sh.name}"))
+                total_cr += amount
+            sh.opening_balance = amount
+            sh.opening_balance_side = "cr"
 
         # 5. Opening stock -> debit Stock-in-Hand
         stock_value_total = Decimal("0")
@@ -148,8 +317,10 @@ def startup():
         customers=customers,
         suppliers=suppliers,
         depositors=depositors,
+        shareholders=shareholders,
         items=items,
         locations=locations,
+        company=company,
     )
 
 
@@ -200,3 +371,34 @@ def user_toggle_active(user_id):
     db.session.commit()
     flash(f"User {user.name} {'activated' if user.is_active else 'deactivated'}.", "success")
     return redirect(url_for("setup.users"))
+
+
+# ---------------- Company Profile (admin only) ----------------
+_MONTHS = [
+    (1, "January"), (2, "February"), (3, "March"), (4, "April"),
+    (5, "May"), (6, "June"), (7, "July"), (8, "August"),
+    (9, "September"), (10, "October"), (11, "November"), (12, "December"),
+]
+
+
+@bp.route("/profile", methods=["GET", "POST"])
+@login_required
+@roles_required(ROLE_ADMIN)
+def profile():
+    company = current_user.company
+
+    if request.method == "POST":
+        company.name = request.form.get("name", "").strip() or company.name
+        company.address_line1 = request.form.get("address_line1")
+        company.address_line2 = request.form.get("address_line2")
+        company.address_line3 = request.form.get("address_line3")
+        company.country = request.form.get("country")
+        company.phone = request.form.get("phone")
+        company.email = request.form.get("email")
+        company.website = request.form.get("website")
+        company.financial_year_start_month = int(request.form.get("financial_year_start_month") or 1)
+        db.session.commit()
+        flash("Company profile updated.", "success")
+        return redirect(url_for("setup.profile"))
+
+    return render_template("shared/company_profile.html", company=company, months=_MONTHS)

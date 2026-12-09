@@ -30,11 +30,13 @@
     <h6>Sales</h6>
     <a href="{{ url_for('sales.invoice_list') }}">Sales Invoice</a>
     <a href="{{ url_for('sales.return_list') }}">Sales Return Invoice</a>
+    <a href="{{ url_for('sales.proforma_list') }}">Proforma Invoice</a>
     <a href="{{ url_for('sales.receipt_list') }}">Receipt Entry</a>
 
     <h6>Purchase</h6>
     <a href="{{ url_for('purchase.invoice_list') }}">Purchase Invoice</a>
     <a href="{{ url_for('purchase.return_list') }}">Purchase Return Invoice</a>
+    <a href="{{ url_for('purchase.order_list') }}">Purchase Order</a>
 
     <h6>Sales Pipeline</h6>
     <a href="{{ url_for('pipeline.quotation_list') }}">Quotation</a>
@@ -58,10 +60,12 @@
     <a href="{{ url_for('masters.customers') }}">Customer</a>
     <a href="{{ url_for('masters.suppliers') }}">Supplier</a>
     <a href="{{ url_for('masters.depositors') }}">Deposit</a>
+    <a href="{{ url_for('masters.shareholders') }}">Shareholder</a>
     <a href="{{ url_for('masters.locations') }}">Stock Locations</a>
     <a href="{{ url_for('coa.index') }}">Chart of Account</a>
     <a href="{{ url_for('setup.startup') }}">Startup / Opening Balances</a>
     {% if current_user.is_admin %}<a href="{{ url_for('setup.users') }}">Team / Users</a>{% endif %}
+    {% if current_user.is_admin %}<a href="{{ url_for('setup.profile') }}">Company Profile</a>{% endif %}
 
     <h6>Reports</h6>
     <a href="{{ url_for('reports.trial_balance') }}">Trial Balance</a>

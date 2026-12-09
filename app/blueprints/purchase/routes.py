@@ -9,6 +9,7 @@ from app.models.coa import Account, CONTROL_SUPPLIER, CONTROL_STOCK
 from app.models.masters import Supplier, Item, StockLocation
 from app.models.purchase import PurchaseInvoice, PurchaseInvoiceLine, POSTED
 from app.models.returns import PurchaseReturn, PurchaseReturnLine
+from app.models.pipeline import PurchaseOrder, PurchaseOrderLine, OPEN, CONVERTED
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_WAREHOUSE
 from app.services import gl_service, stock_service
 from app.services.numbering import next_number
@@ -239,3 +240,163 @@ def return_new():
     return render_template(
         "purchase/return_form.html", suppliers=suppliers, items=items, locations=locations, invoices=invoices
     )
+
+
+# ---------------- Purchase Order ----------------
+@bp.route("/orders")
+@login_required
+def order_list():
+    rows = PurchaseOrder.query.filter_by(company_id=current_user.company_id).order_by(PurchaseOrder.id.desc()).all()
+    return render_template("purchase/order_list.html", rows=rows)
+
+
+@bp.route("/orders/new", methods=["GET", "POST"])
+@login_required
+def order_new():
+    suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+
+    if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
+        supplier_id = int(request.form["supplier_id"])
+        expected_date = request.form.get("expected_date") or None
+        item_ids = request.form.getlist("item_id")
+        qtys = request.form.getlist("qty")
+        costs = request.form.getlist("unit_cost")
+        vats = request.form.getlist("vat_rate")
+
+        if not item_ids:
+            flash("Add at least one line item.", "danger")
+            return redirect(url_for("purchase.order_new"))
+
+        po = PurchaseOrder(
+            company_id=current_user.company_id,
+            number=next_number(PurchaseOrder, current_user.company_id, "purchase_order"),
+            date=datetime.utcnow().date(),
+            supplier_id=supplier_id,
+            expected_date=datetime.strptime(expected_date, "%Y-%m-%d").date() if expected_date else None,
+            narration=request.form.get("narration"),
+            created_by=current_user.id,
+        )
+        db.session.add(po)
+        db.session.flush()
+
+        subtotal = Decimal("0")
+        vat_total = Decimal("0")
+        for iid, qty, cost, vat in zip(item_ids, qtys, costs, vats):
+            qty = Decimal(qty)
+            cost = Decimal(cost)
+            vat_rate = Decimal(vat or 0)
+            amount = qty * cost
+            subtotal += amount
+            vat_total += amount * vat_rate / 100
+            db.session.add(PurchaseOrderLine(
+                purchase_order_id=po.id, item_id=int(iid), qty=qty, unit_cost=cost,
+                vat_rate=vat_rate, amount=amount,
+            ))
+
+        po.subtotal = subtotal
+        po.vat_amount = vat_total
+        po.total = subtotal + vat_total
+        db.session.commit()
+        flash(f"Purchase order {po.number} saved.", "success")
+        return redirect(url_for("purchase.order_view", order_id=po.id))
+
+    return render_template("purchase/order_form.html", suppliers=suppliers, items=items)
+
+
+@bp.route("/orders/<int:order_id>")
+@login_required
+def order_view(order_id):
+    po = PurchaseOrder.query.filter_by(id=order_id, company_id=current_user.company_id).first_or_404()
+    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    return render_template("purchase/order_view.html", po=po, locations=locations)
+
+
+@bp.route("/orders/<int:order_id>/convert", methods=["POST"])
+@login_required
+def order_to_invoice(order_id):
+    """Convert an open Purchase Order into a posted Purchase Invoice when
+    the goods actually arrive — records stock receipt and posts the GL
+    exactly as a normal purchase invoice would."""
+    require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
+    po = PurchaseOrder.query.filter_by(id=order_id, company_id=current_user.company_id).first_or_404()
+    if po.status != OPEN:
+        flash("This purchase order has already been converted or cancelled.", "danger")
+        return redirect(url_for("purchase.order_view", order_id=po.id))
+
+    location_id = int(request.form["location_id"])
+    transport_amount = Decimal(request.form.get("transport_amount") or 0)
+    other_charges = Decimal(request.form.get("other_charges") or 0)
+
+    invoice = PurchaseInvoice(
+        company_id=current_user.company_id,
+        number=next_number(PurchaseInvoice, current_user.company_id, "purchase_invoice"),
+        date=datetime.utcnow().date(),
+        supplier_id=po.supplier_id,
+        location_id=location_id,
+        currency_code=po.currency_code,
+        fx_rate=Decimal("1"),
+        transport_amount=transport_amount,
+        other_charges=other_charges,
+        narration=f"From purchase order {po.number}",
+        created_by=current_user.id,
+    )
+    db.session.add(invoice)
+    db.session.flush()
+
+    line_data = []
+    subtotal = Decimal("0")
+    vat_total = Decimal("0")
+    for l in po.lines:
+        amount = l.qty * l.unit_cost
+        subtotal += amount
+        vat_total += amount * l.vat_rate / 100
+        line_data.append({"item_id": l.item_id, "qty": l.qty, "cost": l.unit_cost, "vat_rate": l.vat_rate, "amount": amount})
+
+    extra_landed = transport_amount + other_charges
+    for ld in line_data:
+        share = (ld["amount"] / subtotal * extra_landed) if subtotal else Decimal("0")
+        landed_unit_cost = ld["cost"] + (share / ld["qty"] if ld["qty"] else Decimal("0"))
+        db.session.add(PurchaseInvoiceLine(
+            invoice_id=invoice.id, item_id=ld["item_id"], qty=ld["qty"], unit_cost=ld["cost"],
+            vat_rate=ld["vat_rate"], amount=ld["amount"], landed_unit_cost=landed_unit_cost,
+        ))
+        stock_service.move_stock(
+            current_user.company_id, ld["item_id"], location_id, "in", "purchase_receipt",
+            ld["qty"], landed_unit_cost, source_id=invoice.id,
+        )
+        item = Item.query.get(ld["item_id"])
+        item.cost_price = landed_unit_cost
+
+    total = subtotal + vat_total + extra_landed
+    invoice.subtotal = subtotal
+    invoice.vat_amount = vat_total
+    invoice.total = total
+    invoice.status = POSTED
+
+    supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
+    stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
+    vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
+
+    base_stock_value = subtotal + extra_landed
+
+    lines = [gl_service.dr(stock_acct.id, base_stock_value, memo=f"Goods received {invoice.number}")]
+    if vat_total:
+        lines.append(gl_service.dr(vat_input.id, vat_total, memo=f"VAT on {invoice.number}"))
+    lines.append(gl_service.cr(
+        supplier_ctrl.id, total, partner_type="supplier", partner_id=po.supplier_id,
+        memo=f"Purchase invoice {invoice.number}",
+    ))
+    entry = gl_service.post_journal(
+        current_user.company_id, invoice.date, "purchase_invoice", lines,
+        narration=f"Purchase invoice {invoice.number} (from order {po.number})",
+        source_id=invoice.id, created_by=current_user.id,
+    )
+    invoice.journal_entry_id = entry.id
+    po.status = CONVERTED
+    po.purchase_invoice_id = invoice.id
+
+    db.session.commit()
+    flash(f"Purchase order {po.number} converted to invoice {invoice.number}.", "success")
+    return redirect(url_for("purchase.invoice_view", invoice_id=invoice.id))

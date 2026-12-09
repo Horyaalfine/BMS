@@ -5,7 +5,7 @@ business that imports goods (e.g. from China) and buys locally, sells
 through a warehouse + walk-in outlet, and needs full double-entry
 accounting (trial balance, customer/supplier ledgers, multi-currency).
 
-## Status: Phase 1 + Phase 2 complete
+## Status: Phase 1 + Phase 2 + Phase 3 complete
 
 Implemented:
 
@@ -13,18 +13,26 @@ Implemented:
   Chart of Accounts, users, masters and transactions.
 - **Multi-currency**: every transaction carries a currency + exchange
   rate; the ledger always posts in the base currency.
-- **Masters**: Item, Customer, Supplier, Depositor, Stock Location, Chart
-  of Accounts.
+- **Masters**: Item, Customer, Supplier, Depositor, Shareholder, Stock
+  Location, Chart of Accounts.
 - **Startup / Opening Balances** wizard: capital, account balances,
-  customer/supplier/depositor opening balances, opening stock.
+  customer/supplier/depositor/shareholder opening balances, opening
+  stock — and you can create brand-new bank accounts, shareholders,
+  customers, suppliers and stock items inline, right there in the
+  wizard, with no need to visit Masters first.
+- **Company Profile** (admin only): business name, 3-line address +
+  country, phone, email, website, and financial year start month.
 - **Team / Users** (admin only): add teammates with a role (Admin,
   Accounts, Sales, Warehouse) and activate/deactivate them.
 - **Sales**: Sales Invoice (cash or credit, auto COGS + stock issue),
-  Sales Return Invoice (credit note, restocks at original cost), Receipt
-  Entry.
+  Sales Return Invoice (credit note, restocks at original cost),
+  Proforma Invoice (pre-sale document, no GL/stock impact until
+  converted to a Sales Invoice), Receipt Entry.
 - **Purchase**: Purchase Invoice (multi-currency, VAT, transport/other
   charges apportioned into landed cost, auto stock receipt), Purchase
-  Return Invoice (debit note).
+  Return Invoice (debit note), Purchase Order (pre-purchase document,
+  no GL/stock impact until goods arrive and it's converted to a
+  Purchase Invoice).
 - **Sales Pipeline**: Quotation → convert to Sales Order → convert to
   Sales Invoice (issues stock and posts the GL exactly like a normal
   sale at the final step).

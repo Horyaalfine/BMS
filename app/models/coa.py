@@ -14,6 +14,7 @@ CREDIT_NATURE = {LIABILITY, EQUITY, INCOME}
 CONTROL_CUSTOMER = "customer"
 CONTROL_SUPPLIER = "supplier"
 CONTROL_DEPOSITOR = "depositor"
+CONTROL_SHAREHOLDER = "shareholder"
 CONTROL_BANK = "bank"
 CONTROL_CASH = "cash"
 CONTROL_STOCK = "stock"
@@ -71,7 +72,7 @@ def default_chart_of_accounts():
         ("2200", "VAT Output / Payable", LIABILITY, None),
         ("2300", "Accruals", LIABILITY, None),
         # Equity
-        ("3000", "Owner's Capital", EQUITY, None),
+        ("3000", "Owner's Capital / Share Capital", EQUITY, CONTROL_SHAREHOLDER),
         ("3050", "Opening Balance Equity", EQUITY, None),
         ("3100", "Retained Earnings", EQUITY, None),
         ("3200", "Drawings", EQUITY, None),

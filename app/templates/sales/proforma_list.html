@@ -1,0 +1,24 @@
+{% extends "shared/base.html" %}
+{% block title %}Proforma Invoices{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3>Proforma Invoices</h3>
+  <a href="{{ url_for('sales.proforma_new') }}" class="btn btn-primary btn-sm">+ New proforma invoice</a>
+</div>
+<p class="text-secondary">A proforma invoice is sent to a customer ahead of the real sale (for an advance payment, or for customs purposes). It doesn't move stock or post accounting entries until converted to a Sales Invoice.</p>
+<div class="card"><div class="card-body">
+<table class="table table-sm table-hover">
+  <thead><tr><th>No.</th><th>Date</th><th>Customer</th><th>Valid until</th><th class="text-end">Total</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for p in rows %}
+    <tr>
+      <td><a href="{{ url_for('sales.proforma_view', proforma_id=p.id) }}">{{ p.number }}</a></td>
+      <td>{{ p.date }}</td><td>{{ p.customer.name }}</td><td>{{ p.valid_until or "—" }}</td>
+      <td class="text-end">{{ "%.2f"|format(p.total) }}</td>
+      <td><span class="badge text-bg-{{ 'success' if p.status=='converted' else ('secondary' if p.status=='cancelled' else 'warning') }}">{{ p.status }}</span></td>
+    </tr>
+  {% else %}<tr><td colspan="6" class="text-secondary">No proforma invoices yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div></div>
+{% endblock %}

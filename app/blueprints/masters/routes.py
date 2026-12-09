@@ -2,7 +2,7 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_required, current_user
 
 from app.extensions import db
-from app.models.masters import Item, Customer, Supplier, Depositor, StockLocation
+from app.models.masters import Item, Customer, Supplier, Depositor, Shareholder, StockLocation
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES, ROLE_WAREHOUSE
 from app.utils import require_role
 
@@ -112,6 +112,31 @@ def depositors():
 
     rows = Depositor.query.filter_by(company_id=current_user.company_id).order_by(Depositor.code).all()
     return render_template("masters/depositors.html", rows=rows, next_code=_next_code(Depositor, current_user.company_id, "DEP"))
+
+
+# ---------- Shareholders ----------
+@bp.route("/shareholders", methods=["GET", "POST"])
+@login_required
+def shareholders():
+    if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_ACCOUNTS)
+        code = request.form.get("code") or _next_code(Shareholder, current_user.company_id, "SH")
+        sh = Shareholder(
+            company_id=current_user.company_id,
+            code=code,
+            name=request.form.get("name", "").strip(),
+            phone=request.form.get("phone"),
+            email=request.form.get("email"),
+            shares_percent=request.form.get("shares_percent") or None,
+            notes=request.form.get("notes"),
+        )
+        db.session.add(sh)
+        db.session.commit()
+        flash("Shareholder saved.", "success")
+        return redirect(url_for("masters.shareholders"))
+
+    rows = Shareholder.query.filter_by(company_id=current_user.company_id).order_by(Shareholder.code).all()
+    return render_template("masters/shareholders.html", rows=rows, next_code=_next_code(Shareholder, current_user.company_id, "SH"))
 
 
 # ---------- Stock locations (warehouse / outlet) ----------

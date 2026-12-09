@@ -2,12 +2,24 @@
 {% block title %}Startup / Opening Balances{% endblock %}
 {% block content %}
 <h3>Startup — Opening Balances</h3>
-<p class="text-secondary">Enter opening capital and balances as at your go-live date. Add items/customers/suppliers/depositors under <strong>Master</strong> first if the lists below are empty — you can come back here any time.</p>
+<p class="text-secondary">
+  Enter opening capital and balances as at your go-live date. You can create new bank
+  accounts, shareholders, customers, suppliers and stock items right here — no need to
+  visit Masters first. You can come back to this page any time to add more.
+</p>
+<div class="alert alert-light border d-flex justify-content-between align-items-center">
+  <span>Don't forget to also set your <strong>business address, phone, email, website and financial year</strong>.</span>
+  <a href="{{ url_for('setup.profile') }}" class="btn btn-sm btn-outline-secondary">Company Profile →</a>
+</div>
 
 <form method="post">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <!-- ===================== BANKS ===================== -->
   <div class="card mb-3"><div class="card-body">
-    <h5>Bank / Cash accounts</h5>
+    <h5>Banks</h5>
+    {% if bank_cash_accounts %}
+    <p class="text-secondary small mb-2">Existing bank/cash accounts — enter an opening balance if needed:</p>
     <table class="table table-sm">
       <thead><tr><th>Account</th><th style="width:160px">Amount</th><th style="width:110px">Side</th></tr></thead>
       <tbody>
@@ -24,58 +36,117 @@
       {% endfor %}
       </tbody>
     </table>
-  </div></div>
-
-  <div class="card mb-3"><div class="card-body">
-    <h5>Other accounts (assets, liabilities, equity)</h5>
-    <table class="table table-sm">
-      <thead><tr><th>Account</th><th style="width:160px">Amount</th><th style="width:110px">Side</th></tr></thead>
+    {% endif %}
+    <p class="text-secondary small mb-2 mt-2">Create a new bank account:</p>
+    <table class="table table-sm" id="bank-rows">
+      <thead><tr><th>Bank account name</th><th style="width:160px">Opening amount</th><th style="width:120px">Side</th><th></th></tr></thead>
       <tbody>
-      {% for a in plain_accounts %}
         <tr>
-          <td>{{ a.code }} — {{ a.name }} <span class="badge text-bg-light">{{ a.type }}</span></td>
-          <td><input type="number" step="0.01" name="acct_{{ a.id }}" class="form-control form-control-sm"></td>
-          <td>
-            <select name="acct_{{ a.id }}_side" class="form-select form-select-sm">
-              <option value="dr" {{ "selected" if a.normal_balance_is_debit else "" }}>Debit</option>
-              <option value="cr" {{ "selected" if not a.normal_balance_is_debit else "" }}>Credit</option>
-            </select>
-          </td>
+          <td><input name="new_bank_name" class="form-control form-control-sm" placeholder="e.g. Barclays Current Account"></td>
+          <td><input type="number" step="0.01" name="new_bank_amount" class="form-control form-control-sm"></td>
+          <td><select name="new_bank_side" class="form-select form-select-sm"><option value="dr" selected>Debit</option><option value="cr">Credit</option></select></td>
+          <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()">×</button></td>
         </tr>
-      {% endfor %}
       </tbody>
     </table>
+    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cloneRow('bank-rows')">+ Add another bank account</button>
   </div></div>
 
+  <!-- ===================== SHAREHOLDERS ===================== -->
+  <div class="card mb-3"><div class="card-body">
+    <h5>Capital invested by shareholders</h5>
+    {% if shareholders %}
+    <p class="text-secondary small mb-2">Existing shareholders:</p>
+    <table class="table table-sm"><tbody>
+      {% for sh in shareholders %}
+        <tr><td>{{ sh.code }} — {{ sh.name }}{% if sh.shares_percent %} ({{ sh.shares_percent }}%){% endif %}</td><td style="width:160px"><input type="number" step="0.01" name="sh_{{ sh.id }}" class="form-control form-control-sm"></td></tr>
+      {% endfor %}
+    </tbody></table>
+    {% endif %}
+    <p class="text-secondary small mb-2 mt-2">Add a shareholder:</p>
+    <table class="table table-sm" id="sh-rows">
+      <thead><tr><th>Shareholder name</th><th style="width:110px">Shares %</th><th style="width:160px">Capital invested</th><th></th></tr></thead>
+      <tbody>
+        <tr>
+          <td><input name="new_shareholder_name" class="form-control form-control-sm" placeholder="e.g. John Doe"></td>
+          <td><input type="number" step="0.01" name="new_shareholder_shares" class="form-control form-control-sm" placeholder="50"></td>
+          <td><input type="number" step="0.01" name="new_shareholder_amount" class="form-control form-control-sm"></td>
+          <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()">×</button></td>
+        </tr>
+      </tbody>
+    </table>
+    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cloneRow('sh-rows')">+ Add another shareholder</button>
+  </div></div>
+
+  <!-- ===================== CUSTOMERS ===================== -->
   <div class="card mb-3"><div class="card-body">
     <h5>Customers owing you (debit)</h5>
+    {% if customers %}
+    <p class="text-secondary small mb-2">Existing customers:</p>
     <table class="table table-sm"><tbody>
       {% for c in customers %}
         <tr><td>{{ c.code }} — {{ c.name }}</td><td style="width:160px"><input type="number" step="0.01" name="cust_{{ c.id }}" class="form-control form-control-sm"></td></tr>
-      {% else %}<tr><td class="text-secondary">No customers yet.</td></tr>{% endfor %}
+      {% endfor %}
     </tbody></table>
+    {% endif %}
+    <p class="text-secondary small mb-2 mt-2">Add a customer:</p>
+    <table class="table table-sm" id="cust-rows">
+      <thead><tr><th>Customer name</th><th style="width:160px">Phone</th><th style="width:160px">Amount owed</th><th></th></tr></thead>
+      <tbody>
+        <tr>
+          <td><input name="new_customer_name" class="form-control form-control-sm" placeholder="e.g. ABC Traders"></td>
+          <td><input name="new_customer_phone" class="form-control form-control-sm"></td>
+          <td><input type="number" step="0.01" name="new_customer_amount" class="form-control form-control-sm"></td>
+          <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()">×</button></td>
+        </tr>
+      </tbody>
+    </table>
+    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cloneRow('cust-rows')">+ Add another customer</button>
   </div></div>
 
+  <!-- ===================== SUPPLIERS ===================== -->
   <div class="card mb-3"><div class="card-body">
     <h5>Suppliers you owe (credit)</h5>
+    {% if suppliers %}
+    <p class="text-secondary small mb-2">Existing suppliers:</p>
     <table class="table table-sm"><tbody>
       {% for s in suppliers %}
         <tr><td>{{ s.code }} — {{ s.name }}</td><td style="width:160px"><input type="number" step="0.01" name="sup_{{ s.id }}" class="form-control form-control-sm"></td></tr>
-      {% else %}<tr><td class="text-secondary">No suppliers yet.</td></tr>{% endfor %}
+      {% endfor %}
     </tbody></table>
+    {% endif %}
+    <p class="text-secondary small mb-2 mt-2">Add a supplier:</p>
+    <table class="table table-sm" id="sup-rows">
+      <thead><tr><th>Supplier name</th><th style="width:160px">Phone</th><th style="width:160px">Amount owed</th><th></th></tr></thead>
+      <tbody>
+        <tr>
+          <td><input name="new_supplier_name" class="form-control form-control-sm" placeholder="e.g. China Supplier Co."></td>
+          <td><input name="new_supplier_phone" class="form-control form-control-sm"></td>
+          <td><input type="number" step="0.01" name="new_supplier_amount" class="form-control form-control-sm"></td>
+          <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()">×</button></td>
+        </tr>
+      </tbody>
+    </table>
+    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cloneRow('sup-rows')">+ Add another supplier</button>
   </div></div>
 
+  <!-- ===================== DEPOSITORS (existing, unchanged) ===================== -->
+  {% if depositors %}
   <div class="card mb-3"><div class="card-body">
     <h5>Depositors you owe (credit)</h5>
     <table class="table table-sm"><tbody>
       {% for d in depositors %}
         <tr><td>{{ d.code }} — {{ d.name }}</td><td style="width:160px"><input type="number" step="0.01" name="dep_{{ d.id }}" class="form-control form-control-sm"></td></tr>
-      {% else %}<tr><td class="text-secondary">No depositors yet.</td></tr>{% endfor %}
+      {% endfor %}
     </tbody></table>
   </div></div>
+  {% endif %}
 
+  <!-- ===================== OPENING STOCK ===================== -->
   <div class="card mb-3"><div class="card-body">
     <h5>Opening stock</h5>
+    {% if items %}
+    <p class="text-secondary small mb-2">Existing items:</p>
     <table class="table table-sm">
       <thead><tr><th>Item</th><th>Location</th><th style="width:140px">Qty</th><th style="width:160px">Unit cost</th></tr></thead>
       <tbody>
@@ -88,12 +159,41 @@
           <td><input type="number" step="0.01" name="stock_{{ i.id }}_{{ loc.id }}_cost" class="form-control form-control-sm" value="{{ i.cost_price }}"></td>
         </tr>
         {% endfor %}
-      {% else %}<tr><td class="text-secondary" colspan="4">No items yet.</td></tr>{% endfor %}
+      {% endfor %}
       </tbody>
     </table>
+    {% endif %}
+    <p class="text-secondary small mb-2 mt-2">Add a stock item with its opening quantity and cost price:</p>
+    <table class="table table-sm" id="stock-rows">
+      <thead><tr><th>Item name</th><th style="width:100px">Unit</th><th>Location</th><th style="width:120px">Qty</th><th style="width:140px">Cost price</th><th></th></tr></thead>
+      <tbody>
+        <tr>
+          <td><input name="new_stock_name" class="form-control form-control-sm" placeholder="e.g. LED Bulb 9W"></td>
+          <td><input name="new_stock_unit" class="form-control form-control-sm" value="pcs"></td>
+          <td>
+            <select name="new_stock_location_id" class="form-select form-select-sm">
+              {% for loc in locations %}<option value="{{ loc.id }}">{{ loc.name }}</option>{% endfor %}
+            </select>
+          </td>
+          <td><input type="number" step="0.001" name="new_stock_qty" class="form-control form-control-sm"></td>
+          <td><input type="number" step="0.01" name="new_stock_cost" class="form-control form-control-sm"></td>
+          <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()">×</button></td>
+        </tr>
+      </tbody>
+    </table>
+    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cloneRow('stock-rows')">+ Add another item</button>
   </div></div>
 
   <button class="btn btn-primary">Post opening balances</button>
   <a href="{{ url_for('dashboard.index') }}" class="btn btn-link">Skip for now</a>
 </form>
+
+<script>
+function cloneRow(tableId){
+  const tbody = document.querySelector('#' + tableId + ' tbody');
+  const row = tbody.rows[0].cloneNode(true);
+  row.querySelectorAll('input').forEach(i => { i.value = ''; });
+  tbody.appendChild(row);
+}
+</script>
 {% endblock %}

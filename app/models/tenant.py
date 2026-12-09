@@ -16,6 +16,15 @@ class Company(db.Model):
     base_currency = db.Column(db.String(3), nullable=False, default="GBP")
     address = db.Column(db.String(250))
     phone = db.Column(db.String(50))
+    # Business profile
+    address_line1 = db.Column(db.String(150))
+    address_line2 = db.Column(db.String(150))
+    address_line3 = db.Column(db.String(150))
+    country = db.Column(db.String(80))
+    email = db.Column(db.String(150))
+    website = db.Column(db.String(150))
+    # Financial year start month: 1 = January ... 12 = December
+    financial_year_start_month = db.Column(db.Integer, nullable=False, default=1)
     is_setup_complete = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 

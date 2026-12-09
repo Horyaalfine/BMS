@@ -76,25 +76,47 @@ outlet_id = [i for i, n in loc_ids if n == "Retail Outlet"][0]
 item_id = _re.search(r'<option value="(\d+)" data-price="25.00">', html).group(1)
 customer_id = _re.search(r'<option value="(\d+)">CUS0001', html).group(1)
 
-# 7. Post opening balances: capital 10,000 into bank, give the depositor 2000
+# 7. Post opening balances: capital 10,000 into bank, give the depositor 2000,
+#    PLUS inline-create a second bank account, a shareholder (capital invested),
+#    a customer (owes us), a supplier (we owe) and a stock item - all without
+#    visiting Masters first.
 startup_html = get("/setup/startup").data.decode()
-bank_acct_match = _re.search(r'name="acct_(\d+)"[^>]*>', startup_html)
-# find bank account id (control_type bank) specifically by searching for "Bank Account" row
-bank_id = _re.search(r'name="acct_(\d+)"[^>]*>[\s\S]{0,5}', startup_html)
 # More reliable: parse the "Bank Account" label row
 m = _re.search(r'Bank Account.*?name="acct_(\d+)"', startup_html, _re.S)
 bank_id = m.group(1)
-cap_m = _re.search(r"Owner&#39;s Capital.*?name=\"acct_(\d+)\"", startup_html, _re.S)
-capital_id = cap_m.group(1)
 dep_m = _re.search(r'DEP0001.*?name="dep_(\d+)"', startup_html, _re.S)
 depositor_id = dep_m.group(1)
 
 r = post("/setup/startup", {
     f"acct_{bank_id}": "10000", f"acct_{bank_id}_side": "dr",
-    f"acct_{capital_id}": "8000", f"acct_{capital_id}_side": "cr",
     f"dep_{depositor_id}": "2000",
+    "new_bank_name": "HSBC Business Account", "new_bank_amount": "3000", "new_bank_side": "dr",
+    "new_shareholder_name": "Jane Shareholder", "new_shareholder_shares": "50", "new_shareholder_amount": "8000",
+    "new_customer_name": "Startup Customer Ltd", "new_customer_phone": "020111222", "new_customer_amount": "500",
+    "new_supplier_name": "Startup Supplier Co", "new_supplier_phone": "086633322", "new_supplier_amount": "750",
+    "new_stock_name": "Gadget B", "new_stock_unit": "pcs", "new_stock_location_id": warehouse_id,
+    "new_stock_qty": "20", "new_stock_cost": "5.00",
 })
-print("7. Opening balances posted")
+assert b"posted" in r.data.lower(), r.data[:1500]
+print("7. Opening balances posted (incl. inline bank/shareholder/customer/supplier/stock creation)")
+
+# 7b. Verify the inline-created records actually exist
+r = get("/masters/shareholders")
+assert b"Jane Shareholder" in r.data, r.data[:1500]
+print("7b. Inline-created shareholder visible in Shareholder master OK")
+
+r = get("/masters/customers")
+assert b"Startup Customer Ltd" in r.data
+r = get("/masters/suppliers")
+assert b"Startup Supplier Co" in r.data
+r = get("/stock/on-hand")
+assert b"Gadget B" in r.data
+print("7c. Inline-created customer/supplier/stock item all visible OK")
+
+# 7d. Trial balance must still balance after the inline-creation postings
+r = get("/reports/trial-balance")
+assert b"Out of balance" not in r.data, "TRIAL BALANCE DOES NOT BALANCE AFTER INLINE STARTUP CREATION!\n" + r.data.decode()[:2000]
+print("7d. Trial balance balances after inline startup creation OK")
 
 # 8. Purchase invoice: buy 100 widgets @ 8 USD each into warehouse, fx 0.8, transport 40
 supplier_html = get("/purchase/invoices/new").data.decode()
@@ -263,6 +285,64 @@ print("27. Profit & Loss report OK")
 r = get("/reports/balance-sheet")
 assert b"does not balance" not in r.data, "BALANCE SHEET DOES NOT BALANCE!\n" + r.data.decode()[:2000]
 print("28. Balance Sheet report balances OK")
+
+# 30. Proforma Invoice -> Sales Invoice conversion
+r = post("/sales/proformas/new", {
+    "customer_id": customer_id,
+    "item_id": [item_id], "qty": ["3"], "unit_price": ["25.00"], "vat_rate": ["20"],
+    "narration": "Proforma for advance payment",
+})
+assert b"saved" in r.data.lower(), r.data[:1500]
+proforma_html = get("/sales/proformas").data.decode()
+proforma_id = _re.search(r"/sales/proformas/(\d+)", proforma_html).group(1)
+print("30. Proforma Invoice OK (id", proforma_id, ")")
+
+r = post(f"/sales/proformas/{proforma_id}/convert", {
+    "location_id": outlet_id, "is_credit": "on",
+})
+assert b"converted" in r.data.lower(), r.data[:1500]
+print("31. Proforma Invoice -> Sales Invoice conversion OK")
+
+# 32. Purchase Order -> Purchase Invoice conversion
+r = post("/purchase/orders/new", {
+    "supplier_id": supplier_id,
+    "item_id": [item_id], "qty": ["30"], "unit_cost": ["8.00"], "vat_rate": ["0"],
+    "narration": "Reorder stock",
+})
+assert b"saved" in r.data.lower(), r.data[:1500]
+po_html = get("/purchase/orders").data.decode()
+po_id = _re.search(r"/purchase/orders/(\d+)", po_html).group(1)
+print("32. Purchase Order OK (id", po_id, ")")
+
+r = post(f"/purchase/orders/{po_id}/convert", {
+    "location_id": warehouse_id, "transport_amount": "0", "other_charges": "0",
+})
+assert b"converted" in r.data.lower(), r.data[:1500]
+print("33. Purchase Order -> Purchase Invoice conversion OK")
+
+# 34. Company Profile: set address, phone, email, website, financial year
+r = post("/setup/profile", {
+    "name": "Test Import Co",
+    "address_line1": "Unit 4, Trade Estate",
+    "address_line2": "123 Commerce Road",
+    "address_line3": "Industrial Park",
+    "country": "United Kingdom",
+    "phone": "+44 20 7946 0001",
+    "email": "info@testimportco.example",
+    "website": "https://testimportco.example",
+    "financial_year_start_month": "4",
+})
+assert b"updated" in r.data.lower(), r.data[:1500]
+profile_html = get("/setup/profile").data.decode()
+assert "123 Commerce Road" in profile_html and "testimportco.example" in profile_html
+print("34. Company Profile update OK")
+
+# 35. Trial balance + Balance Sheet still balance after proforma/PO/profile changes
+r = get("/reports/trial-balance")
+assert b"Out of balance" not in r.data, "TRIAL BALANCE DOES NOT BALANCE AFTER PROFORMA/PO!\n" + r.data.decode()[:2000]
+r = get("/reports/balance-sheet")
+assert b"does not balance" not in r.data, "BALANCE SHEET DOES NOT BALANCE AFTER PROFORMA/PO!\n" + r.data.decode()[:2000]
+print("35. Trial balance & Balance Sheet still balance OK")
 
 # 29. Role enforcement: a Warehouse-role user cannot post a sales invoice
 from app.models.tenant import User, ROLE_WAREHOUSE

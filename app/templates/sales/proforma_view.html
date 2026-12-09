@@ -1,0 +1,55 @@
+{% extends "shared/base.html" %}
+{% block title %}Proforma Invoice {{ proforma.number }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between">
+  <h3>Proforma Invoice {{ proforma.number }}</h3>
+  <a href="{{ url_for('sales.proforma_list') }}" class="btn btn-link">← Back</a>
+</div>
+<p class="text-secondary">{{ proforma.date }} · {{ proforma.customer.name }} · valid until {{ proforma.valid_until or "—" }} · <span class="badge text-bg-{{ 'success' if proforma.status=='converted' else 'warning' }}">{{ proforma.status }}</span></p>
+<div class="card"><div class="card-body">
+<table class="table table-sm">
+  <thead><tr><th>Item</th><th class="text-end">Qty</th><th class="text-end">Unit Price</th><th class="text-end">VAT%</th><th class="text-end">Amount</th></tr></thead>
+  <tbody>
+  {% for l in proforma.lines %}
+    <tr><td>{{ l.item.name }}</td><td class="text-end">{{ l.qty }}</td><td class="text-end">{{ "%.2f"|format(l.unit_price) }}</td><td class="text-end">{{ l.vat_rate }}</td><td class="text-end">{{ "%.2f"|format(l.amount) }}</td></tr>
+  {% endfor %}
+  </tbody>
+  <tfoot>
+    <tr><th colspan="4" class="text-end">Subtotal</th><th class="text-end">{{ "%.2f"|format(proforma.subtotal) }}</th></tr>
+    <tr><th colspan="4" class="text-end">VAT</th><th class="text-end">{{ "%.2f"|format(proforma.vat_amount) }}</th></tr>
+    <tr><th colspan="4" class="text-end">Total</th><th class="text-end">{{ "%.2f"|format(proforma.total) }}</th></tr>
+  </tfoot>
+</table>
+
+{% if proforma.status == 'open' %}
+<form method="post" action="{{ url_for('sales.proforma_to_invoice', proforma_id=proforma.id) }}" class="border-top pt-3">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <h6>Customer confirmed — convert to Sales Invoice</h6>
+  <div class="row g-3 mb-3">
+    <div class="col-md-4">
+      <label class="form-label">Issuing stock from</label>
+      <select name="location_id" class="form-select" required>
+        {% for l in locations %}<option value="{{ l.id }}">{{ l.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3 d-flex align-items-end">
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" name="is_credit" id="is_credit" checked onchange="document.getElementById('payWrap').style.display=this.checked?'none':'block'">
+        <label class="form-check-label" for="is_credit">On invoice (credit sale)</label>
+      </div>
+    </div>
+    <div class="col-md-5" id="payWrap" style="display:none;">
+      <label class="form-label">Received into (cash sale)</label>
+      <select name="payment_account_id" class="form-select">
+        <option value="">— select —</option>
+        {% for a in cash_bank %}<option value="{{ a.id }}">{{ a.code }} — {{ a.name }}</option>{% endfor %}
+      </select>
+    </div>
+  </div>
+  <button class="btn btn-success">Convert to Sales Invoice</button>
+</form>
+{% elif proforma.sales_invoice_id %}
+  <a href="{{ url_for('sales.invoice_view', invoice_id=proforma.sales_invoice_id) }}" class="btn btn-outline-primary">View resulting invoice</a>
+{% endif %}
+</div></div>
+{% endblock %}

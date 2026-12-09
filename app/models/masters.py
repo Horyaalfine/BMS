@@ -125,3 +125,28 @@ class Depositor(db.Model):
     __table_args__ = (
         db.UniqueConstraint("company_id", "code", name="uq_depositor_company_code"),
     )
+
+
+class Shareholder(db.Model):
+    """A shareholder/owner who has invested capital into the business —
+    tracked as a sub-ledger of the Owner's Capital / Share Capital equity
+    account, the same way customers/suppliers/depositors are tracked
+    against their own control accounts."""
+
+    __tablename__ = "shareholders"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    code = db.Column(db.String(30), nullable=False)
+    name = db.Column(db.String(150), nullable=False)
+    phone = db.Column(db.String(50))
+    email = db.Column(db.String(150))
+    shares_percent = db.Column(db.Numeric(5, 2))  # optional, e.g. 50.00 for 50%
+    notes = db.Column(db.String(250))
+    opening_balance = db.Column(db.Numeric(18, 2), default=0)  # credit = capital invested
+    opening_balance_side = db.Column(db.String(2), default="cr")
+    is_active = db.Column(db.Boolean, default=True)
+
+    __table_args__ = (
+        db.UniqueConstraint("company_id", "code", name="uq_shareholder_company_code"),
+    )
