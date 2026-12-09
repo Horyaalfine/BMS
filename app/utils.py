@@ -9,6 +9,20 @@ def current_company_id():
     return None
 
 
+CURRENCY_SYMBOLS = {
+    "USD": "$", "GBP": "£", "EUR": "€", "CNY": "¥", "JPY": "¥",
+    "AED": "AED ", "INR": "₹", "CAD": "C$", "AUD": "A$",
+}
+
+
+def currency_symbol(code):
+    """Display symbol for a base/transaction currency code, falling back
+    to the code itself + a space for anything not in the common list."""
+    if not code:
+        return "$"
+    return CURRENCY_SYMBOLS.get(code.upper(), code.upper() + " ")
+
+
 def roles_required(*roles):
     """Decorator: restrict an entire view (GET and POST) to the given roles."""
     def decorator(view):

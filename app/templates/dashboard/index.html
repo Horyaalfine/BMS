@@ -24,42 +24,42 @@
     <div class="card metric-card h-100"><div class="card-body">
       <div class="metric-icon bg-primary-subtle text-primary">🏦</div>
       <div class="text-secondary small mt-2">Cash &amp; Bank</div>
-      <div class="fs-5 fw-semibold">£{{ "{:,.2f}".format(cash_total) }}</div>
+      <div class="fs-5 fw-semibold">{{ currency }}{{ "{:,.2f}".format(cash_total) }}</div>
     </div></div>
   </div>
   <div class="col-6 col-md-4 col-xl-2">
     <div class="card metric-card h-100"><div class="card-body">
       <div class="metric-icon bg-info-subtle text-info">👥</div>
       <div class="text-secondary small mt-2">Receivables</div>
-      <div class="fs-5 fw-semibold">£{{ "{:,.2f}".format(receivables) }}</div>
+      <div class="fs-5 fw-semibold">{{ currency }}{{ "{:,.2f}".format(receivables) }}</div>
     </div></div>
   </div>
   <div class="col-6 col-md-4 col-xl-2">
     <div class="card metric-card h-100"><div class="card-body">
       <div class="metric-icon bg-danger-subtle text-danger">📦</div>
       <div class="text-secondary small mt-2">Payables</div>
-      <div class="fs-5 fw-semibold">£{{ "{:,.2f}".format(payables) }}</div>
+      <div class="fs-5 fw-semibold">{{ currency }}{{ "{:,.2f}".format(payables) }}</div>
     </div></div>
   </div>
   <div class="col-6 col-md-4 col-xl-2">
     <div class="card metric-card h-100"><div class="card-body">
       <div class="metric-icon bg-warning-subtle text-warning">🗃️</div>
       <div class="text-secondary small mt-2">Stock Value</div>
-      <div class="fs-5 fw-semibold">£{{ "{:,.2f}".format(stock_value) }}</div>
+      <div class="fs-5 fw-semibold">{{ currency }}{{ "{:,.2f}".format(stock_value) }}</div>
     </div></div>
   </div>
   <div class="col-6 col-md-4 col-xl-2">
     <div class="card metric-card h-100"><div class="card-body">
       <div class="metric-icon bg-success-subtle text-success">📈</div>
       <div class="text-secondary small mt-2">Sales MTD</div>
-      <div class="fs-5 fw-semibold">£{{ "{:,.2f}".format(sales_mtd_total) }}</div>
+      <div class="fs-5 fw-semibold">{{ currency }}{{ "{:,.2f}".format(sales_mtd_total) }}</div>
     </div></div>
   </div>
   <div class="col-6 col-md-4 col-xl-2">
     <div class="card metric-card h-100"><div class="card-body">
       <div class="metric-icon bg-secondary-subtle text-secondary">🚚</div>
       <div class="text-secondary small mt-2">Purchases MTD</div>
-      <div class="fs-5 fw-semibold">£{{ "{:,.2f}".format(purch_mtd_total) }}</div>
+      <div class="fs-5 fw-semibold">{{ currency }}{{ "{:,.2f}".format(purch_mtd_total) }}</div>
     </div></div>
   </div>
 </div>
@@ -79,7 +79,7 @@
             <td><a href="{{ url_for('sales.invoice_view', invoice_id=inv.id) }}">{{ inv.number }}</a></td>
             <td class="text-secondary">{{ inv.date }}</td>
             <td>{{ inv.customer.name }}</td>
-            <td class="text-end fw-semibold">£{{ "{:,.2f}".format(inv.total) }}</td>
+            <td class="text-end fw-semibold">{{ currency }}{{ "{:,.2f}".format(inv.total) }}</td>
           </tr>
         {% else %}
           <tr><td colspan="4" class="text-secondary text-center py-4">No invoices yet — <a href="{{ url_for('sales.invoice_new') }}">create your first sale</a>.</td></tr>
@@ -124,7 +124,7 @@ new Chart(document.getElementById('salesTrendChart'), {
   options: {
     plugins: { legend: { display: false } },
     scales: {
-      y: { beginAtZero: true, ticks: { callback: v => '£' + v } },
+      y: { beginAtZero: true, ticks: { callback: v => {{ currency|tojson }} + v } },
     },
   }
 });

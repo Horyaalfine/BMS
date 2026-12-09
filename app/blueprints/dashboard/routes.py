@@ -10,6 +10,7 @@ from app.models.coa import (
 from app.models.sales import SalesInvoice
 from app.models.purchase import PurchaseInvoice
 from app.services.gl_service import account_balance
+from app.utils import currency_symbol
 
 bp = Blueprint("dashboard", __name__)
 
@@ -80,6 +81,7 @@ def index():
     return render_template(
         "dashboard/index.html",
         today=today,
+        currency=currency_symbol(company.base_currency),
         setup_incomplete=setup_incomplete,
         cash_total=cash_total,
         receivables=receivables,

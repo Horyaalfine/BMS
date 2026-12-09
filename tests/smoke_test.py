@@ -382,4 +382,24 @@ assert b"welcome back" in r.data.lower(), r.data[:1000]
 assert b"finish setting up" in r.data.lower(), "Expected a setup reminder banner on the dashboard"
 print("36. Dashboard reachable (no redirect loop) after skipping startup, with reminder banner OK")
 
+# 37. Default base currency is USD when not specified, and the dashboard
+#     shows the $ symbol (not a hardcoded £) for a USD company.
+r = get("/logout")
+r = post("/register", {
+    "company_name": "Third Co",
+    "admin_name": "Third Admin", "email": "admin3@test.local", "password": "password123",
+})
+r = get("/setup/startup")  # land here per the registration redirect
+with app.app_context():
+    from app.models.tenant import Company as _Company
+    third = _Company.query.filter_by(name="Third Co").first()
+    assert third.base_currency == "USD", f"Expected default base_currency USD, got {third.base_currency}"
+print("37a. New company defaults to USD when currency not specified OK")
+
+r = post("/setup/startup", {})  # post with nothing filled in just to mark setup complete
+r = get("/")
+assert "$" in r.data.decode(), "Expected $ currency symbol on the USD company's dashboard"
+assert "£" not in r.data.decode(), "Dashboard should not hardcode £ for a USD company"
+print("37b. Dashboard shows $ (not hardcoded £) for a USD company OK")
+
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3)")

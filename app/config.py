@@ -20,5 +20,5 @@ class Config:
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
     WTF_CSRF_ENABLED = True
-    BASE_CURRENCY = os.environ.get("BASE_CURRENCY", "GBP")
+    BASE_CURRENCY = os.environ.get("BASE_CURRENCY", "USD")
     ITEMS_PER_PAGE = 25

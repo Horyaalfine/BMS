@@ -35,7 +35,7 @@ def register():
     """Creates a brand new tenant (business) plus its first admin user."""
     if request.method == "POST":
         company_name = request.form.get("company_name", "").strip()
-        base_currency = request.form.get("base_currency", "GBP").strip().upper()
+        base_currency = request.form.get("base_currency", "USD").strip().upper()
         admin_name = request.form.get("admin_name", "").strip()
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
