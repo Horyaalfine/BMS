@@ -1,0 +1,24 @@
+{% extends "shared/base.html" %}
+{% block title %}Chart of Accounts{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3>Chart of Accounts</h3>
+  <a href="{{ url_for('coa.new') }}" class="btn btn-primary btn-sm">+ New account</a>
+</div>
+<div class="card"><div class="card-body">
+<table class="table table-sm table-hover">
+  <thead><tr><th>Code</th><th>Name</th><th>Type</th><th>Control</th><th class="text-end">Balance</th></tr></thead>
+  <tbody>
+  {% for a in accounts %}
+    <tr>
+      <td>{{ a.code }}</td>
+      <td>{{ a.name }}</td>
+      <td><span class="badge text-bg-light">{{ a.type }}</span></td>
+      <td>{{ a.control_type or "" }}</td>
+      <td class="text-end">{{ "%.2f"|format(balances[a.id]) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div></div>
+{% endblock %}

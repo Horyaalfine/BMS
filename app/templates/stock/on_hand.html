@@ -1,0 +1,15 @@
+{% extends "shared/base.html" %}
+{% block title %}Stock on Hand{% endblock %}
+{% block content %}
+<h3 class="mb-3">Stock on Hand</h3>
+<div class="card"><div class="card-body">
+<table class="table table-sm table-hover">
+  <thead><tr><th>Item</th><th>Location</th><th class="text-end">Qty</th><th class="text-end">Value</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr><td>{{ r.item.code }} — {{ r.item.name }}</td><td>{{ r.location.name }}</td><td class="text-end">{{ r.qty }}</td><td class="text-end">{{ "%.2f"|format(r.value) }}</td></tr>
+  {% else %}<tr><td colspan="4" class="text-secondary">No stock movements yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div></div>
+{% endblock %}

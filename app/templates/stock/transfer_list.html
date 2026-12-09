@@ -1,0 +1,18 @@
+{% extends "shared/base.html" %}
+{% block title %}Stock Transfers{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3>Stock Transfers</h3>
+  <a href="{{ url_for('stock.transfer_new') }}" class="btn btn-primary btn-sm">+ New transfer</a>
+</div>
+<div class="card"><div class="card-body">
+<table class="table table-sm table-hover">
+  <thead><tr><th>No.</th><th>Date</th><th>From</th><th>To</th></tr></thead>
+  <tbody>
+  {% for t in rows %}
+    <tr><td>{{ t.number }}</td><td>{{ t.date }}</td><td>{{ t.from_location.name }}</td><td>{{ t.to_location.name }}</td></tr>
+  {% else %}<tr><td colspan="4" class="text-secondary">No transfers yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div></div>
+{% endblock %}

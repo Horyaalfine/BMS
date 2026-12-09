@@ -1,0 +1,18 @@
+{% extends "shared/base.html" %}
+{% block title %}Purchase Invoices{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3>Purchase Invoices</h3>
+  <a href="{{ url_for('purchase.invoice_new') }}" class="btn btn-primary btn-sm">+ New purchase invoice</a>
+</div>
+<div class="card"><div class="card-body">
+<table class="table table-sm table-hover">
+  <thead><tr><th>No.</th><th>Date</th><th>Supplier</th><th>Currency</th><th class="text-end">Total</th></tr></thead>
+  <tbody>
+  {% for inv in rows %}
+    <tr><td><a href="{{ url_for('purchase.invoice_view', invoice_id=inv.id) }}">{{ inv.number }}</a></td><td>{{ inv.date }}</td><td>{{ inv.supplier.name }}</td><td>{{ inv.currency_code }}</td><td class="text-end">{{ "%.2f"|format(inv.total) }}</td></tr>
+  {% else %}<tr><td colspan="5" class="text-secondary">No purchase invoices yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div></div>
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "shared/base.html" %}
+{% block title %}Trial Balance{% endblock %}
+{% block content %}
+<h3 class="mb-3">Trial Balance</h3>
+<div class="card"><div class="card-body">
+<table class="table table-sm">
+  <thead><tr><th>Code</th><th>Account</th><th class="text-end">Debit</th><th class="text-end">Credit</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr><td>{{ r.account.code }}</td><td>{{ r.account.name }}</td><td class="text-end">{{ "%.2f"|format(r.dr) if r.dr else "" }}</td><td class="text-end">{{ "%.2f"|format(r.cr) if r.cr else "" }}</td></tr>
+  {% else %}<tr><td colspan="4" class="text-secondary">No postings yet.</td></tr>{% endfor %}
+  </tbody>
+  <tfoot>
+    <tr><th colspan="2" class="text-end">Total</th><th class="text-end">{{ "%.2f"|format(total_dr) }}</th><th class="text-end">{{ "%.2f"|format(total_cr) }}</th></tr>
+  </tfoot>
+</table>
+{% if (total_dr - total_cr)|abs > 0.01 %}
+  <div class="alert alert-danger">Out of balance by {{ "%.2f"|format((total_dr-total_cr)|abs) }} — please check postings.</div>
+{% endif %}
+</div></div>
+{% endblock %}

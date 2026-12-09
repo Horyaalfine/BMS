@@ -1,0 +1,39 @@
+{% extends "shared/base.html" %}
+{% block title %}Suppliers{% endblock %}
+{% block content %}
+<h3 class="mb-3">Supplier Master</h3>
+<div class="row g-3">
+  <div class="col-md-4">
+    <div class="card"><div class="card-body">
+      <h6>New supplier</h6>
+      <form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-2"><label class="form-label small">Code</label><input name="code" class="form-control form-control-sm" placeholder="{{ next_code }}"></div>
+        <div class="mb-2"><label class="form-label small">Name</label><input name="name" class="form-control form-control-sm" required></div>
+        <div class="mb-2"><label class="form-label small">Country</label><input name="country" class="form-control form-control-sm" placeholder="e.g. China, Local"></div>
+        <div class="mb-2"><label class="form-label small">Default currency</label>
+          <select name="default_currency" class="form-select form-select-sm">
+            <option value="GBP">GBP</option><option value="USD">USD</option><option value="CNY">CNY</option>
+          </select>
+        </div>
+        <div class="mb-2"><label class="form-label small">Phone</label><input name="phone" class="form-control form-control-sm"></div>
+        <div class="mb-2"><label class="form-label small">Email</label><input name="email" class="form-control form-control-sm"></div>
+        <div class="mb-2"><label class="form-label small">Address</label><textarea name="address" class="form-control form-control-sm"></textarea></div>
+        <button class="btn btn-primary btn-sm w-100">Add supplier</button>
+      </form>
+    </div></div>
+  </div>
+  <div class="col-md-8">
+    <div class="card"><div class="card-body">
+      <table class="table table-sm">
+        <thead><tr><th>Code</th><th>Name</th><th>Country</th><th>Currency</th></tr></thead>
+        <tbody>
+        {% for s in rows %}
+          <tr><td>{{ s.code }}</td><td>{{ s.name }}</td><td>{{ s.country or "" }}</td><td>{{ s.default_currency or "" }}</td></tr>
+        {% else %}<tr><td colspan="4" class="text-secondary">No suppliers yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

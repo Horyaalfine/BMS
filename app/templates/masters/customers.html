@@ -1,0 +1,34 @@
+{% extends "shared/base.html" %}
+{% block title %}Customers{% endblock %}
+{% block content %}
+<h3 class="mb-3">Customer Master</h3>
+<div class="row g-3">
+  <div class="col-md-4">
+    <div class="card"><div class="card-body">
+      <h6>New customer</h6>
+      <form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-2"><label class="form-label small">Code</label><input name="code" class="form-control form-control-sm" placeholder="{{ next_code }}"></div>
+        <div class="mb-2"><label class="form-label small">Name</label><input name="name" class="form-control form-control-sm" required></div>
+        <div class="mb-2"><label class="form-label small">Phone</label><input name="phone" class="form-control form-control-sm"></div>
+        <div class="mb-2"><label class="form-label small">Email</label><input name="email" class="form-control form-control-sm"></div>
+        <div class="mb-2"><label class="form-label small">Address</label><textarea name="address" class="form-control form-control-sm"></textarea></div>
+        <div class="mb-2"><label class="form-label small">Credit limit</label><input type="number" step="0.01" name="credit_limit" class="form-control form-control-sm"></div>
+        <button class="btn btn-primary btn-sm w-100">Add customer</button>
+      </form>
+    </div></div>
+  </div>
+  <div class="col-md-8">
+    <div class="card"><div class="card-body">
+      <table class="table table-sm">
+        <thead><tr><th>Code</th><th>Name</th><th>Phone</th><th>Email</th></tr></thead>
+        <tbody>
+        {% for c in rows %}
+          <tr><td>{{ c.code }}</td><td>{{ c.name }}</td><td>{{ c.phone or "" }}</td><td>{{ c.email or "" }}</td></tr>
+        {% else %}<tr><td colspan="4" class="text-secondary">No customers yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

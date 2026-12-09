@@ -1,0 +1,33 @@
+{% extends "shared/base.html" %}
+{% block title %}Depositors{% endblock %}
+{% block content %}
+<h3 class="mb-3">Depositor Master</h3>
+<p class="text-secondary">Depositors are people/parties who put funds into the business for safekeeping or as working capital — tracked separately from trade suppliers.</p>
+<div class="row g-3">
+  <div class="col-md-4">
+    <div class="card"><div class="card-body">
+      <h6>New depositor</h6>
+      <form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-2"><label class="form-label small">Code</label><input name="code" class="form-control form-control-sm" placeholder="{{ next_code }}"></div>
+        <div class="mb-2"><label class="form-label small">Name</label><input name="name" class="form-control form-control-sm" required></div>
+        <div class="mb-2"><label class="form-label small">Phone</label><input name="phone" class="form-control form-control-sm"></div>
+        <div class="mb-2"><label class="form-label small">Notes</label><textarea name="notes" class="form-control form-control-sm"></textarea></div>
+        <button class="btn btn-primary btn-sm w-100">Add depositor</button>
+      </form>
+    </div></div>
+  </div>
+  <div class="col-md-8">
+    <div class="card"><div class="card-body">
+      <table class="table table-sm">
+        <thead><tr><th>Code</th><th>Name</th><th>Phone</th><th>Notes</th></tr></thead>
+        <tbody>
+        {% for d in rows %}
+          <tr><td>{{ d.code }}</td><td>{{ d.name }}</td><td>{{ d.phone or "" }}</td><td>{{ d.notes or "" }}</td></tr>
+        {% else %}<tr><td colspan="4" class="text-secondary">No depositors yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}BMS{% endblock %} · {{ current_company.name if current_company else "BMS" }}</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body { background:#f5f6f8; }
+    .sidebar { min-height:100vh; background:#1f2937; color:#e5e7eb; width:230px; }
+    .sidebar a { color:#cbd5e1; text-decoration:none; display:block; padding:.4rem .9rem; border-radius:.35rem; }
+    .sidebar a:hover, .sidebar a.active { background:#374151; color:#fff; }
+    .sidebar h6 { color:#9ca3af; font-size:.72rem; text-transform:uppercase; letter-spacing:.05em; margin:1rem 0 .25rem .9rem; }
+    .wrap { display:flex; }
+    .content { flex:1; padding:1.5rem; }
+    .card-metric { border:none; border-radius:.6rem; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+    table.table thead { background:#f1f3f5; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  {% if current_user.is_authenticated %}
+  <div class="sidebar p-2">
+    <div class="px-2 py-3">
+      <strong>{{ current_company.name if current_company else "BMS" }}</strong><br>
+      <small class="text-secondary">{{ current_user.name }} · {{ current_user.role }}</small>
+    </div>
+    <a href="{{ url_for('dashboard.index') }}">🏠 Dashboard</a>
+
+    <h6>Sales</h6>
+    <a href="{{ url_for('sales.invoice_list') }}">Sales Invoice</a>
+    <a href="{{ url_for('sales.receipt_list') }}">Receipt Entry</a>
+
+    <h6>Purchase</h6>
+    <a href="{{ url_for('purchase.invoice_list') }}">Purchase Invoice</a>
+
+    <h6>Stock Transaction</h6>
+    <a href="{{ url_for('stock.on_hand') }}">Stock on Hand</a>
+    <a href="{{ url_for('stock.transfer_list') }}">Stock Transfer</a>
+
+    <h6>General Transaction</h6>
+    <a href="{{ url_for('general.expense_list') }}">Expense Entry</a>
+    <a href="{{ url_for('general.fund_transfer_list') }}">Fund Transfer</a>
+    <a href="{{ url_for('general.journal_list') }}">Journal Entry</a>
+
+    <h6>Master</h6>
+    <a href="{{ url_for('masters.items') }}">Item</a>
+    <a href="{{ url_for('masters.customers') }}">Customer</a>
+    <a href="{{ url_for('masters.suppliers') }}">Supplier</a>
+    <a href="{{ url_for('masters.depositors') }}">Deposit</a>
+    <a href="{{ url_for('masters.locations') }}">Stock Locations</a>
+    <a href="{{ url_for('coa.index') }}">Chart of Account</a>
+    <a href="{{ url_for('setup.startup') }}">Startup / Opening Balances</a>
+
+    <h6>Reports</h6>
+    <a href="{{ url_for('reports.trial_balance') }}">Trial Balance</a>
+    <a href="{{ url_for('reports.customer_statement') }}">Customer Statement</a>
+    <a href="{{ url_for('reports.supplier_statement') }}">Supplier Statement</a>
+    <a href="{{ url_for('reports.cash_bank') }}">Bank / Cash Book</a>
+
+    <h6>&nbsp;</h6>
+    <a href="{{ url_for('auth.logout') }}">↩ Logout</a>
+  </div>
+  {% endif %}
+
+  <div class="content">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert alert-{{ 'danger' if category=='danger' else category }} py-2">{{ message }}</div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </div>
+</div>
+</body>
+</html>

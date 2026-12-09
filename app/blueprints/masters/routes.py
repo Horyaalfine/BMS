@@ -1,0 +1,127 @@
+from flask import Blueprint, render_template, request, redirect, url_for, flash
+from flask_login import login_required, current_user
+
+from app.extensions import db
+from app.models.masters import Item, Customer, Supplier, Depositor, StockLocation
+
+bp = Blueprint("masters", __name__)
+
+
+def _next_code(model, company_id, prefix, width=4):
+    count = model.query.filter_by(company_id=company_id).count()
+    return f"{prefix}{count + 1:0{width}d}"
+
+
+# ---------- Items ----------
+@bp.route("/items", methods=["GET", "POST"])
+@login_required
+def items():
+    if request.method == "POST":
+        code = request.form.get("code") or _next_code(Item, current_user.company_id, "ITM")
+        item = Item(
+            company_id=current_user.company_id,
+            code=code,
+            name=request.form.get("name", "").strip(),
+            unit=request.form.get("unit", "pcs"),
+            category=request.form.get("category"),
+            cost_price=request.form.get("cost_price") or 0,
+            sale_price=request.form.get("sale_price") or 0,
+            reorder_level=request.form.get("reorder_level") or 0,
+        )
+        db.session.add(item)
+        db.session.commit()
+        flash("Item saved.", "success")
+        return redirect(url_for("masters.items"))
+
+    rows = Item.query.filter_by(company_id=current_user.company_id).order_by(Item.code).all()
+    return render_template("masters/items.html", rows=rows, next_code=_next_code(Item, current_user.company_id, "ITM"))
+
+
+# ---------- Customers ----------
+@bp.route("/customers", methods=["GET", "POST"])
+@login_required
+def customers():
+    if request.method == "POST":
+        code = request.form.get("code") or _next_code(Customer, current_user.company_id, "CUS")
+        c = Customer(
+            company_id=current_user.company_id,
+            code=code,
+            name=request.form.get("name", "").strip(),
+            phone=request.form.get("phone"),
+            email=request.form.get("email"),
+            address=request.form.get("address"),
+            credit_limit=request.form.get("credit_limit") or 0,
+        )
+        db.session.add(c)
+        db.session.commit()
+        flash("Customer saved.", "success")
+        return redirect(url_for("masters.customers"))
+
+    rows = Customer.query.filter_by(company_id=current_user.company_id).order_by(Customer.code).all()
+    return render_template("masters/customers.html", rows=rows, next_code=_next_code(Customer, current_user.company_id, "CUS"))
+
+
+# ---------- Suppliers ----------
+@bp.route("/suppliers", methods=["GET", "POST"])
+@login_required
+def suppliers():
+    if request.method == "POST":
+        code = request.form.get("code") or _next_code(Supplier, current_user.company_id, "SUP")
+        s = Supplier(
+            company_id=current_user.company_id,
+            code=code,
+            name=request.form.get("name", "").strip(),
+            phone=request.form.get("phone"),
+            email=request.form.get("email"),
+            address=request.form.get("address"),
+            country=request.form.get("country"),
+            default_currency=request.form.get("default_currency") or "GBP",
+        )
+        db.session.add(s)
+        db.session.commit()
+        flash("Supplier saved.", "success")
+        return redirect(url_for("masters.suppliers"))
+
+    rows = Supplier.query.filter_by(company_id=current_user.company_id).order_by(Supplier.code).all()
+    return render_template("masters/suppliers.html", rows=rows, next_code=_next_code(Supplier, current_user.company_id, "SUP"))
+
+
+# ---------- Depositors ----------
+@bp.route("/depositors", methods=["GET", "POST"])
+@login_required
+def depositors():
+    if request.method == "POST":
+        code = request.form.get("code") or _next_code(Depositor, current_user.company_id, "DEP")
+        d = Depositor(
+            company_id=current_user.company_id,
+            code=code,
+            name=request.form.get("name", "").strip(),
+            phone=request.form.get("phone"),
+            notes=request.form.get("notes"),
+        )
+        db.session.add(d)
+        db.session.commit()
+        flash("Depositor saved.", "success")
+        return redirect(url_for("masters.depositors"))
+
+    rows = Depositor.query.filter_by(company_id=current_user.company_id).order_by(Depositor.code).all()
+    return render_template("masters/depositors.html", rows=rows, next_code=_next_code(Depositor, current_user.company_id, "DEP"))
+
+
+# ---------- Stock locations (warehouse / outlet) ----------
+@bp.route("/locations", methods=["GET", "POST"])
+@login_required
+def locations():
+    if request.method == "POST":
+        loc = StockLocation(
+            company_id=current_user.company_id,
+            name=request.form.get("name", "").strip(),
+            type=request.form.get("type", StockLocation.WAREHOUSE),
+        )
+        db.session.add(loc)
+        db.session.commit()
+        flash("Location saved.", "success")
+        return redirect(url_for("masters.locations"))
+
+    rows = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    return render_template("masters/locations.html", rows=rows)

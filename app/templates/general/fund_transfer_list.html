@@ -1,0 +1,18 @@
+{% extends "shared/base.html" %}
+{% block title %}Fund Transfers{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3>Fund Transfers</h3>
+  <a href="{{ url_for('general.fund_transfer_new') }}" class="btn btn-primary btn-sm">+ New fund transfer</a>
+</div>
+<div class="card"><div class="card-body">
+<table class="table table-sm table-hover">
+  <thead><tr><th>No.</th><th>Date</th><th>From</th><th>To</th><th class="text-end">Amount</th></tr></thead>
+  <tbody>
+  {% for f in rows %}
+    <tr><td>{{ f.number }}</td><td>{{ f.date }}</td><td>{{ f.from_account.name }}</td><td>{{ f.to_account.name }}</td><td class="text-end">{{ "%.2f"|format(f.amount) }}</td></tr>
+  {% else %}<tr><td colspan="5" class="text-secondary">No fund transfers yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div></div>
+{% endblock %}

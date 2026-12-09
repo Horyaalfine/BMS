@@ -1,0 +1,48 @@
+{% extends "shared/base.html" %}
+{% block title %}New Stock Transfer{% endblock %}
+{% block content %}
+<h3 class="mb-3">New Stock Transfer</h3>
+<form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="row g-3 mb-3">
+    <div class="col-md-4">
+      <label class="form-label">From location</label>
+      <select name="from_location_id" class="form-select" required>
+        {% for l in locations %}<option value="{{ l.id }}">{{ l.name }} ({{ l.type }})</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-4">
+      <label class="form-label">To location</label>
+      <select name="to_location_id" class="form-select" required>
+        {% for l in locations %}<option value="{{ l.id }}">{{ l.name }} ({{ l.type }})</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-4">
+      <label class="form-label">Narration</label>
+      <input name="narration" class="form-control">
+    </div>
+  </div>
+  <table class="table table-sm" id="lines">
+    <thead><tr><th>Item</th><th style="width:140px">Qty</th><th></th></tr></thead>
+    <tbody>
+      <tr>
+        <td><select name="item_id" class="form-select form-select-sm">{% for i in items %}<option value="{{ i.id }}">{{ i.code }} — {{ i.name }}</option>{% endfor %}</select></td>
+        <td><input type="number" step="0.001" name="qty" class="form-control form-control-sm" value="1" required></td>
+        <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()">×</button></td>
+      </tr>
+    </tbody>
+  </table>
+  <button type="button" class="btn btn-sm btn-outline-secondary mb-3" onclick="addLine()">+ Add line</button>
+  <br>
+  <button class="btn btn-primary">Post transfer</button>
+  <a href="{{ url_for('stock.transfer_list') }}" class="btn btn-link">Cancel</a>
+</form>
+<script>
+function addLine(){
+  const tbody = document.querySelector('#lines tbody');
+  const row = tbody.rows[0].cloneNode(true);
+  row.querySelector('[name=qty]').value = '1';
+  tbody.appendChild(row);
+}
+</script>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "shared/base.html" %}
+{% block title %}New Receipt{% endblock %}
+{% block content %}
+<h3>New Receipt Entry</h3>
+<form method="post" class="card p-3" style="max-width:480px;">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="mb-2"><label class="form-label">Customer</label>
+    <select name="customer_id" class="form-select" required>
+      {% for c in customers %}<option value="{{ c.id }}">{{ c.code }} — {{ c.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="mb-2"><label class="form-label">Received into</label>
+    <select name="deposit_account_id" class="form-select" required>
+      {% for a in cash_bank %}<option value="{{ a.id }}">{{ a.code }} — {{ a.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="mb-2"><label class="form-label">Amount</label><input type="number" step="0.01" name="amount" class="form-control" required></div>
+  <div class="mb-2"><label class="form-label">Narration</label><input name="narration" class="form-control"></div>
+  <button class="btn btn-primary">Post receipt</button>
+  <a href="{{ url_for('sales.receipt_list') }}" class="btn btn-link">Cancel</a>
+</form>
+{% endblock %}

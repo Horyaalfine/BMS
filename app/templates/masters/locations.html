@@ -1,0 +1,35 @@
+{% extends "shared/base.html" %}
+{% block title %}Stock Locations{% endblock %}
+{% block content %}
+<h3 class="mb-3">Stock Locations (Warehouse / Outlet)</h3>
+<div class="row g-3">
+  <div class="col-md-4">
+    <div class="card"><div class="card-body">
+      <h6>New location</h6>
+      <form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-2"><label class="form-label small">Name</label><input name="name" class="form-control form-control-sm" required></div>
+        <div class="mb-2"><label class="form-label small">Type</label>
+          <select name="type" class="form-select form-select-sm">
+            <option value="warehouse">Warehouse</option>
+            <option value="outlet">Outlet (walk-in store)</option>
+          </select>
+        </div>
+        <button class="btn btn-primary btn-sm w-100">Add location</button>
+      </form>
+    </div></div>
+  </div>
+  <div class="col-md-8">
+    <div class="card"><div class="card-body">
+      <table class="table table-sm">
+        <thead><tr><th>Name</th><th>Type</th></tr></thead>
+        <tbody>
+        {% for l in rows %}
+          <tr><td>{{ l.name }}</td><td>{{ l.type }}</td></tr>
+        {% else %}<tr><td colspan="2" class="text-secondary">No locations yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

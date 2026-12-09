@@ -1,0 +1,35 @@
+{% extends "shared/base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h3 class="mb-3">Dashboard</h3>
+<div class="row g-3 mb-4">
+  <div class="col-md-3"><div class="card card-metric p-3"><div class="text-secondary small">Cash &amp; Bank</div><div class="fs-4">£{{ "%.2f"|format(cash_total) }}</div></div></div>
+  <div class="col-md-3"><div class="card card-metric p-3"><div class="text-secondary small">Receivables (Customers)</div><div class="fs-4">£{{ "%.2f"|format(receivables) }}</div></div></div>
+  <div class="col-md-3"><div class="card card-metric p-3"><div class="text-secondary small">Payables (Suppliers)</div><div class="fs-4">£{{ "%.2f"|format(payables) }}</div></div></div>
+  <div class="col-md-3"><div class="card card-metric p-3"><div class="text-secondary small">Sales MTD</div><div class="fs-4">£{{ "%.2f"|format(sales_mtd_total) }}</div></div></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-md-6">
+    <div class="card"><div class="card-body">
+      <h5>Recent sales invoices</h5>
+      <table class="table table-sm">
+        <thead><tr><th>No.</th><th>Date</th><th>Customer</th><th class="text-end">Total</th></tr></thead>
+        <tbody>
+        {% for inv in recent_invoices %}
+          <tr><td><a href="{{ url_for('sales.invoice_view', invoice_id=inv.id) }}">{{ inv.number }}</a></td><td>{{ inv.date }}</td><td>{{ inv.customer.name }}</td><td class="text-end">{{ "%.2f"|format(inv.total) }}</td></tr>
+        {% else %}<tr><td colspan="4" class="text-secondary">No invoices yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div></div>
+  </div>
+  <div class="col-md-6">
+    <div class="card"><div class="card-body">
+      <h5>Purchases MTD</h5>
+      <div class="fs-3">£{{ "%.2f"|format(purch_mtd_total) }}</div>
+      <a href="{{ url_for('purchase.invoice_new') }}" class="btn btn-sm btn-outline-primary mt-2">+ New purchase invoice</a>
+      <a href="{{ url_for('sales.invoice_new') }}" class="btn btn-sm btn-outline-success mt-2">+ New sales invoice</a>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

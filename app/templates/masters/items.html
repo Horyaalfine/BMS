@@ -1,0 +1,35 @@
+{% extends "shared/base.html" %}
+{% block title %}Items{% endblock %}
+{% block content %}
+<h3 class="mb-3">Item Master</h3>
+<div class="row g-3">
+  <div class="col-md-4">
+    <div class="card"><div class="card-body">
+      <h6>New item</h6>
+      <form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-2"><label class="form-label small">Code</label><input name="code" class="form-control form-control-sm" placeholder="{{ next_code }}"></div>
+        <div class="mb-2"><label class="form-label small">Name</label><input name="name" class="form-control form-control-sm" required></div>
+        <div class="mb-2"><label class="form-label small">Unit</label><input name="unit" class="form-control form-control-sm" value="pcs"></div>
+        <div class="mb-2"><label class="form-label small">Category</label><input name="category" class="form-control form-control-sm"></div>
+        <div class="mb-2"><label class="form-label small">Cost price</label><input type="number" step="0.01" name="cost_price" class="form-control form-control-sm"></div>
+        <div class="mb-2"><label class="form-label small">Sale price</label><input type="number" step="0.01" name="sale_price" class="form-control form-control-sm"></div>
+        <div class="mb-2"><label class="form-label small">Reorder level</label><input type="number" step="0.01" name="reorder_level" class="form-control form-control-sm"></div>
+        <button class="btn btn-primary btn-sm w-100">Add item</button>
+      </form>
+    </div></div>
+  </div>
+  <div class="col-md-8">
+    <div class="card"><div class="card-body">
+      <table class="table table-sm">
+        <thead><tr><th>Code</th><th>Name</th><th>Unit</th><th>Category</th><th class="text-end">Cost</th><th class="text-end">Sale</th></tr></thead>
+        <tbody>
+        {% for i in rows %}
+          <tr><td>{{ i.code }}</td><td>{{ i.name }}</td><td>{{ i.unit }}</td><td>{{ i.category or "" }}</td><td class="text-end">{{ "%.2f"|format(i.cost_price) }}</td><td class="text-end">{{ "%.2f"|format(i.sale_price) }}</td></tr>
+        {% else %}<tr><td colspan="6" class="text-secondary">No items yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

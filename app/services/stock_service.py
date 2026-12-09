@@ -1,0 +1,83 @@
+from decimal import Decimal
+from datetime import datetime
+
+from app.extensions import db
+from app.models.stock import StockLedgerEntry, IN, OUT
+
+
+def _last_balance(company_id, item_id, location_id):
+    last = (
+        StockLedgerEntry.query.filter_by(
+            company_id=company_id, item_id=item_id, location_id=location_id
+        )
+        .order_by(StockLedgerEntry.id.desc())
+        .first()
+    )
+    if last:
+        return last.balance_qty, last.balance_value
+    return Decimal("0"), Decimal("0")
+
+
+def move_stock(company_id, item_id, location_id, direction, txn_type, qty, unit_cost, date=None, source_id=None):
+    """Record one stock movement and roll the running balance forward.
+    direction: 'in' or 'out'. unit_cost is used for 'in' moves (and valuing
+    'out' moves at current average cost when unit_cost is None)."""
+    qty = Decimal(qty)
+    bal_qty, bal_value = _last_balance(company_id, item_id, location_id)
+    avg_cost = (bal_value / bal_qty) if bal_qty else Decimal("0")
+
+    if direction == IN:
+        cost = Decimal(unit_cost) if unit_cost is not None else avg_cost
+        value = qty * cost
+        new_qty = bal_qty + qty
+        new_value = bal_value + value
+    else:
+        cost = Decimal(unit_cost) if unit_cost is not None else avg_cost
+        value = qty * cost
+        new_qty = bal_qty - qty
+        new_value = bal_value - value
+
+    entry = StockLedgerEntry(
+        company_id=company_id,
+        item_id=item_id,
+        location_id=location_id,
+        date=date or datetime.utcnow().date(),
+        direction=direction,
+        txn_type=txn_type,
+        source_id=source_id,
+        qty=qty,
+        unit_cost=cost,
+        value=value,
+        balance_qty=new_qty,
+        balance_value=new_value,
+    )
+    db.session.add(entry)
+    return entry
+
+
+def stock_on_hand(company_id, item_id=None, location_id=None):
+    """Returns list of (item_id, location_id, qty, value) current balances."""
+    from sqlalchemy import func
+
+    q = db.session.query(
+        StockLedgerEntry.item_id,
+        StockLedgerEntry.location_id,
+    )
+    if item_id:
+        q = q.filter(StockLedgerEntry.item_id == item_id)
+    if location_id:
+        q = q.filter(StockLedgerEntry.location_id == location_id)
+    q = q.filter(StockLedgerEntry.company_id == company_id).distinct()
+
+    results = []
+    for iid, lid in q.all():
+        last = (
+            StockLedgerEntry.query.filter_by(
+                company_id=company_id, item_id=iid, location_id=lid
+            )
+            .order_by(StockLedgerEntry.id.desc())
+            .first()
+        )
+        if last:
+            results.append((iid, lid, last.balance_qty, last.balance_value))
+    return results

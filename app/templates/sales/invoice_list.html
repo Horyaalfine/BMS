@@ -1,0 +1,24 @@
+{% extends "shared/base.html" %}
+{% block title %}Sales Invoices{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3>Sales Invoices</h3>
+  <a href="{{ url_for('sales.invoice_new') }}" class="btn btn-primary btn-sm">+ New sales invoice</a>
+</div>
+<div class="card"><div class="card-body">
+<table class="table table-sm table-hover">
+  <thead><tr><th>No.</th><th>Date</th><th>Customer</th><th>Type</th><th class="text-end">Total</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for inv in rows %}
+    <tr>
+      <td><a href="{{ url_for('sales.invoice_view', invoice_id=inv.id) }}">{{ inv.number }}</a></td>
+      <td>{{ inv.date }}</td><td>{{ inv.customer.name }}</td>
+      <td>{{ "Credit" if inv.is_credit else "Cash" }}</td>
+      <td class="text-end">{{ "%.2f"|format(inv.total) }}</td>
+      <td><span class="badge text-bg-{{ 'success' if inv.status=='posted' else 'secondary' }}">{{ inv.status }}</span></td>
+    </tr>
+  {% else %}<tr><td colspan="6" class="text-secondary">No invoices yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div></div>
+{% endblock %}

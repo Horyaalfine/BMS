@@ -1,0 +1,26 @@
+{% extends "shared/base.html" %}
+{% block title %}Purchase {{ invoice.number }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between">
+  <h3>Purchase Invoice {{ invoice.number }}</h3>
+  <a href="{{ url_for('purchase.invoice_list') }}" class="btn btn-link">← Back</a>
+</div>
+<p class="text-secondary">{{ invoice.date }} · {{ invoice.supplier.name }} · {{ invoice.currency_code }} @ {{ invoice.fx_rate }} · ref: {{ invoice.supplier_ref or "—" }}</p>
+<div class="card"><div class="card-body">
+<table class="table table-sm">
+  <thead><tr><th>Item</th><th class="text-end">Qty</th><th class="text-end">Unit Cost</th><th class="text-end">Landed Unit Cost</th><th class="text-end">VAT%</th><th class="text-end">Amount</th></tr></thead>
+  <tbody>
+  {% for l in invoice.lines %}
+    <tr><td>{{ l.item.name }}</td><td class="text-end">{{ l.qty }}</td><td class="text-end">{{ "%.2f"|format(l.unit_cost) }}</td><td class="text-end">{{ "%.2f"|format(l.landed_unit_cost) }}</td><td class="text-end">{{ l.vat_rate }}</td><td class="text-end">{{ "%.2f"|format(l.amount) }}</td></tr>
+  {% endfor %}
+  </tbody>
+  <tfoot>
+    <tr><th colspan="5" class="text-end">Subtotal</th><th class="text-end">{{ "%.2f"|format(invoice.subtotal) }}</th></tr>
+    <tr><th colspan="5" class="text-end">Transport</th><th class="text-end">{{ "%.2f"|format(invoice.transport_amount) }}</th></tr>
+    <tr><th colspan="5" class="text-end">Other charges</th><th class="text-end">{{ "%.2f"|format(invoice.other_charges) }}</th></tr>
+    <tr><th colspan="5" class="text-end">VAT</th><th class="text-end">{{ "%.2f"|format(invoice.vat_amount) }}</th></tr>
+    <tr><th colspan="5" class="text-end">Total payable</th><th class="text-end">{{ "%.2f"|format(invoice.total) }}</th></tr>
+  </tfoot>
+</table>
+</div></div>
+{% endblock %}

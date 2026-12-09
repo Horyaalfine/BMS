@@ -1,0 +1,38 @@
+{% extends "shared/base.html" %}
+{% block title %}New Journal Entry{% endblock %}
+{% block content %}
+<h3 class="mb-3">New Journal Entry</h3>
+<form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <table class="table table-sm" id="lines">
+    <thead><tr><th>Account</th><th style="width:110px">Side</th><th style="width:150px">Amount</th><th></th></tr></thead>
+    <tbody>
+      <tr>
+        <td><select name="account_id" class="form-select form-select-sm">{% for a in accounts %}<option value="{{ a.id }}">{{ a.code }} — {{ a.name }}</option>{% endfor %}</select></td>
+        <td><select name="side" class="form-select form-select-sm"><option value="dr">Debit</option><option value="cr">Credit</option></select></td>
+        <td><input type="number" step="0.01" name="amount" class="form-control form-control-sm" required></td>
+        <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()">×</button></td>
+      </tr>
+      <tr>
+        <td><select name="account_id" class="form-select form-select-sm">{% for a in accounts %}<option value="{{ a.id }}">{{ a.code }} — {{ a.name }}</option>{% endfor %}</select></td>
+        <td><select name="side" class="form-select form-select-sm"><option value="dr">Debit</option><option value="cr" selected>Credit</option></select></td>
+        <td><input type="number" step="0.01" name="amount" class="form-control form-control-sm" required></td>
+        <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()">×</button></td>
+      </tr>
+    </tbody>
+  </table>
+  <button type="button" class="btn btn-sm btn-outline-secondary mb-3" onclick="addLine()">+ Add line</button>
+  <div class="mb-3"><label class="form-label">Narration</label><input name="narration" class="form-control"></div>
+  <p class="text-secondary small">Total debits must equal total credits.</p>
+  <button class="btn btn-primary">Post journal entry</button>
+  <a href="{{ url_for('general.journal_list') }}" class="btn btn-link">Cancel</a>
+</form>
+<script>
+function addLine(){
+  const tbody = document.querySelector('#lines tbody');
+  const row = tbody.rows[0].cloneNode(true);
+  row.querySelector('[name=amount]').value = '';
+  tbody.appendChild(row);
+}
+</script>
+{% endblock %}

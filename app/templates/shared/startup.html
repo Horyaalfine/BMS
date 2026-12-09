@@ -1,0 +1,99 @@
+{% extends "shared/base.html" %}
+{% block title %}Startup / Opening Balances{% endblock %}
+{% block content %}
+<h3>Startup — Opening Balances</h3>
+<p class="text-secondary">Enter opening capital and balances as at your go-live date. Add items/customers/suppliers/depositors under <strong>Master</strong> first if the lists below are empty — you can come back here any time.</p>
+
+<form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="card mb-3"><div class="card-body">
+    <h5>Bank / Cash accounts</h5>
+    <table class="table table-sm">
+      <thead><tr><th>Account</th><th style="width:160px">Amount</th><th style="width:110px">Side</th></tr></thead>
+      <tbody>
+      {% for a in bank_cash_accounts %}
+        <tr>
+          <td>{{ a.code }} — {{ a.name }}</td>
+          <td><input type="number" step="0.01" name="acct_{{ a.id }}" class="form-control form-control-sm"></td>
+          <td>
+            <select name="acct_{{ a.id }}_side" class="form-select form-select-sm">
+              <option value="dr" selected>Debit</option><option value="cr">Credit</option>
+            </select>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div></div>
+
+  <div class="card mb-3"><div class="card-body">
+    <h5>Other accounts (assets, liabilities, equity)</h5>
+    <table class="table table-sm">
+      <thead><tr><th>Account</th><th style="width:160px">Amount</th><th style="width:110px">Side</th></tr></thead>
+      <tbody>
+      {% for a in plain_accounts %}
+        <tr>
+          <td>{{ a.code }} — {{ a.name }} <span class="badge text-bg-light">{{ a.type }}</span></td>
+          <td><input type="number" step="0.01" name="acct_{{ a.id }}" class="form-control form-control-sm"></td>
+          <td>
+            <select name="acct_{{ a.id }}_side" class="form-select form-select-sm">
+              <option value="dr" {{ "selected" if a.normal_balance_is_debit else "" }}>Debit</option>
+              <option value="cr" {{ "selected" if not a.normal_balance_is_debit else "" }}>Credit</option>
+            </select>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div></div>
+
+  <div class="card mb-3"><div class="card-body">
+    <h5>Customers owing you (debit)</h5>
+    <table class="table table-sm"><tbody>
+      {% for c in customers %}
+        <tr><td>{{ c.code }} — {{ c.name }}</td><td style="width:160px"><input type="number" step="0.01" name="cust_{{ c.id }}" class="form-control form-control-sm"></td></tr>
+      {% else %}<tr><td class="text-secondary">No customers yet.</td></tr>{% endfor %}
+    </tbody></table>
+  </div></div>
+
+  <div class="card mb-3"><div class="card-body">
+    <h5>Suppliers you owe (credit)</h5>
+    <table class="table table-sm"><tbody>
+      {% for s in suppliers %}
+        <tr><td>{{ s.code }} — {{ s.name }}</td><td style="width:160px"><input type="number" step="0.01" name="sup_{{ s.id }}" class="form-control form-control-sm"></td></tr>
+      {% else %}<tr><td class="text-secondary">No suppliers yet.</td></tr>{% endfor %}
+    </tbody></table>
+  </div></div>
+
+  <div class="card mb-3"><div class="card-body">
+    <h5>Depositors you owe (credit)</h5>
+    <table class="table table-sm"><tbody>
+      {% for d in depositors %}
+        <tr><td>{{ d.code }} — {{ d.name }}</td><td style="width:160px"><input type="number" step="0.01" name="dep_{{ d.id }}" class="form-control form-control-sm"></td></tr>
+      {% else %}<tr><td class="text-secondary">No depositors yet.</td></tr>{% endfor %}
+    </tbody></table>
+  </div></div>
+
+  <div class="card mb-3"><div class="card-body">
+    <h5>Opening stock</h5>
+    <table class="table table-sm">
+      <thead><tr><th>Item</th><th>Location</th><th style="width:140px">Qty</th><th style="width:160px">Unit cost</th></tr></thead>
+      <tbody>
+      {% for i in items %}
+        {% for loc in locations %}
+        <tr>
+          <td>{{ i.code }} — {{ i.name }}</td>
+          <td>{{ loc.name }}</td>
+          <td><input type="number" step="0.001" name="stock_{{ i.id }}_{{ loc.id }}_qty" class="form-control form-control-sm"></td>
+          <td><input type="number" step="0.01" name="stock_{{ i.id }}_{{ loc.id }}_cost" class="form-control form-control-sm" value="{{ i.cost_price }}"></td>
+        </tr>
+        {% endfor %}
+      {% else %}<tr><td class="text-secondary" colspan="4">No items yet.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div></div>
+
+  <button class="btn btn-primary">Post opening balances</button>
+  <a href="{{ url_for('dashboard.index') }}" class="btn btn-link">Skip for now</a>
+</form>
+{% endblock %}

@@ -1,0 +1,138 @@
+from datetime import datetime
+from decimal import Decimal
+
+from flask import Blueprint, render_template, request, redirect, url_for, flash
+from flask_login import login_required, current_user
+
+from app.extensions import db
+from app.models.coa import Account, CONTROL_SUPPLIER, CONTROL_STOCK
+from app.models.masters import Supplier, Item, StockLocation
+from app.models.purchase import PurchaseInvoice, PurchaseInvoiceLine, POSTED
+from app.services import gl_service, stock_service
+from app.services.numbering import next_number
+
+bp = Blueprint("purchase", __name__)
+
+
+@bp.route("/invoices")
+@login_required
+def invoice_list():
+    rows = (
+        PurchaseInvoice.query.filter_by(company_id=current_user.company_id)
+        .order_by(PurchaseInvoice.id.desc()).all()
+    )
+    return render_template("purchase/invoice_list.html", rows=rows)
+
+
+@bp.route("/invoices/new", methods=["GET", "POST"])
+@login_required
+def invoice_new():
+    suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+
+    if request.method == "POST":
+        supplier_id = int(request.form["supplier_id"])
+        location_id = int(request.form["location_id"])
+        currency_code = request.form.get("currency_code", "GBP")
+        fx_rate = Decimal(request.form.get("fx_rate") or 1)
+        transport_amount = Decimal(request.form.get("transport_amount") or 0)
+        other_charges = Decimal(request.form.get("other_charges") or 0)
+
+        item_ids = request.form.getlist("item_id")
+        qtys = request.form.getlist("qty")
+        costs = request.form.getlist("unit_cost")
+        vats = request.form.getlist("vat_rate")
+
+        if not item_ids:
+            flash("Add at least one line item.", "danger")
+            return redirect(url_for("purchase.invoice_new"))
+
+        invoice = PurchaseInvoice(
+            company_id=current_user.company_id,
+            number=next_number(PurchaseInvoice, current_user.company_id, "purchase_invoice"),
+            supplier_ref=request.form.get("supplier_ref"),
+            date=datetime.utcnow().date(),
+            supplier_id=supplier_id,
+            location_id=location_id,
+            currency_code=currency_code,
+            fx_rate=fx_rate,
+            transport_amount=transport_amount,
+            other_charges=other_charges,
+            narration=request.form.get("narration"),
+            created_by=current_user.id,
+        )
+        db.session.add(invoice)
+        db.session.flush()
+
+        line_data = []
+        subtotal = Decimal("0")
+        vat_total = Decimal("0")
+        for iid, qty, cost, vat in zip(item_ids, qtys, costs, vats):
+            qty = Decimal(qty)
+            cost = Decimal(cost)
+            vat_rate = Decimal(vat or 0)
+            amount = qty * cost
+            vat_amt = amount * vat_rate / 100
+            subtotal += amount
+            vat_total += vat_amt
+            line_data.append({"item_id": int(iid), "qty": qty, "cost": cost, "vat_rate": vat_rate, "amount": amount})
+
+        extra_landed = transport_amount + other_charges
+        for ld in line_data:
+            share = (ld["amount"] / subtotal * extra_landed) if subtotal else Decimal("0")
+            landed_unit_cost = ld["cost"] + (share / ld["qty"] if ld["qty"] else Decimal("0"))
+            db.session.add(PurchaseInvoiceLine(
+                invoice_id=invoice.id, item_id=ld["item_id"], qty=ld["qty"], unit_cost=ld["cost"],
+                vat_rate=ld["vat_rate"], amount=ld["amount"], landed_unit_cost=landed_unit_cost,
+            ))
+            # base-currency landed cost per unit, for stock valuation
+            base_landed_cost = landed_unit_cost * fx_rate
+            stock_service.move_stock(
+                current_user.company_id, ld["item_id"], location_id, "in", "purchase_receipt",
+                ld["qty"], base_landed_cost, source_id=invoice.id,
+            )
+            # keep item master cost_price roughly current (simple last-cost update)
+            item = Item.query.get(ld["item_id"])
+            item.cost_price = base_landed_cost
+
+        total = subtotal + vat_total + extra_landed
+        invoice.subtotal = subtotal
+        invoice.vat_amount = vat_total
+        invoice.total = total
+        invoice.status = POSTED
+
+        supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
+        stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
+        vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
+
+        base_stock_value = (subtotal + extra_landed) * fx_rate
+        base_vat = vat_total * fx_rate
+
+        lines = [
+            gl_service.dr(stock_acct.id, base_stock_value, memo=f"Goods received {invoice.number}"),
+        ]
+        if base_vat:
+            lines.append(gl_service.dr(vat_input.id, base_vat, memo=f"VAT on {invoice.number}"))
+        lines.append(gl_service.cr(
+            supplier_ctrl.id, total, currency_code=currency_code, fx_rate=fx_rate,
+            partner_type="supplier", partner_id=supplier_id, memo=f"Purchase invoice {invoice.number}",
+        ))
+        entry = gl_service.post_journal(
+            current_user.company_id, invoice.date, "purchase_invoice", lines,
+            narration=f"Purchase invoice {invoice.number}", source_id=invoice.id, created_by=current_user.id,
+        )
+        invoice.journal_entry_id = entry.id
+
+        db.session.commit()
+        flash(f"Purchase invoice {invoice.number} posted.", "success")
+        return redirect(url_for("purchase.invoice_view", invoice_id=invoice.id))
+
+    return render_template("purchase/invoice_form.html", suppliers=suppliers, items=items, locations=locations)
+
+
+@bp.route("/invoices/<int:invoice_id>")
+@login_required
+def invoice_view(invoice_id):
+    invoice = PurchaseInvoice.query.filter_by(id=invoice_id, company_id=current_user.company_id).first_or_404()
+    return render_template("purchase/invoice_view.html", invoice=invoice)
