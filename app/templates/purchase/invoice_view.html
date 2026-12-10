@@ -1,9 +1,20 @@
 {% extends "shared/base.html" %}
 {% block title %}Purchase {{ invoice.number }}{% endblock %}
 {% block content %}
-<div class="d-flex justify-content-between">
+<div class="d-flex justify-content-between align-items-center">
   <h3>Purchase Invoice {{ invoice.number }}</h3>
-  <a href="{{ url_for('purchase.invoice_list') }}" class="btn btn-link">← Back</a>
+  <div>
+    {% if can_edit %}
+      <a href="{{ url_for('purchase.invoice_edit', invoice_id=invoice.id) }}" class="btn btn-outline-secondary btn-sm">Edit</a>
+      <form method="post" action="{{ url_for('purchase.invoice_delete', invoice_id=invoice.id) }}" class="d-inline" onsubmit="return confirm('Delete purchase invoice {{ invoice.number }}? Its ledger and stock effects will be reversed. This cannot be undone.');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
+      </form>
+    {% else %}
+      <span class="badge text-bg-secondary" title="A payment or return has been recorded against this invoice">Locked</span>
+    {% endif %}
+    <a href="{{ url_for('purchase.invoice_list') }}" class="btn btn-link">← Back</a>
+  </div>
 </div>
 <p class="text-secondary">{{ invoice.date }} · {{ invoice.supplier.name }} · {{ invoice.currency_code }} @ {{ invoice.fx_rate }} · ref: {{ invoice.supplier_ref or "—" }}</p>
 <div class="card"><div class="card-body">

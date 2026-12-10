@@ -6,6 +6,7 @@ from flask_login import login_required, current_user
 
 from app.extensions import db
 from app.models.coa import Account, CONTROL_CUSTOMER, CONTROL_BANK, CONTROL_CASH, CONTROL_STOCK
+from app.models.gl import JournalEntry
 from app.models.masters import Customer, Item, StockLocation
 from app.models.sales import SalesInvoice, SalesInvoiceLine, Receipt, DRAFT, POSTED
 from app.models.returns import SalesReturn, SalesReturnLine
@@ -20,6 +21,30 @@ bp = Blueprint("sales", __name__)
 
 def _control_account(control_type):
     return Account.query.filter_by(company_id=current_user.company_id, control_type=control_type).first()
+
+
+def _sales_invoice_in_use(invoice_id):
+    """True if a Receipt or Sales Return already references this invoice —
+    in that case it can no longer be safely edited/deleted."""
+    return (
+        Receipt.query.filter_by(invoice_id=invoice_id).first() is not None
+        or SalesReturn.query.filter_by(sales_invoice_id=invoice_id).first() is not None
+    )
+
+
+def _reverse_sales_invoice_postings(invoice, reason):
+    """Reverse this invoice's GL journal entry and undo its stock-out
+    movements, without touching the invoice row or its lines. Call this
+    BEFORE changing/deleting invoice.lines or invoice.location_id."""
+    if invoice.journal_entry_id:
+        entry = JournalEntry.query.get(invoice.journal_entry_id)
+        if entry and not entry.is_reversed:
+            gl_service.reverse_journal(entry, narration=f"{reason} {invoice.number}", created_by=current_user.id)
+    for line in invoice.lines:
+        stock_service.move_stock(
+            invoice.company_id, line.item_id, invoice.location_id, "in", "sale_reversal",
+            line.qty, line.unit_cost, source_id=invoice.id,
+        )
 
 
 # ---------------- Sales Invoice ----------------
@@ -143,7 +168,136 @@ def invoice_new():
 @login_required
 def invoice_view(invoice_id):
     invoice = SalesInvoice.query.filter_by(id=invoice_id, company_id=current_user.company_id).first_or_404()
-    return render_template("sales/invoice_view.html", invoice=invoice)
+    can_edit = not _sales_invoice_in_use(invoice_id)
+    return render_template("sales/invoice_view.html", invoice=invoice, can_edit=can_edit)
+
+
+@bp.route("/invoices/<int:invoice_id>/edit", methods=["GET", "POST"])
+@login_required
+def invoice_edit(invoice_id):
+    invoice = SalesInvoice.query.filter_by(id=invoice_id, company_id=current_user.company_id).first_or_404()
+    if _sales_invoice_in_use(invoice_id):
+        flash("This invoice has a receipt or return against it, so it can no longer be edited.", "danger")
+        return redirect(url_for("sales.invoice_view", invoice_id=invoice.id))
+
+    customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    cash_bank = Account.query.filter(
+        Account.company_id == current_user.company_id,
+        Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
+    ).all()
+
+    if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_SALES)
+        customer_id = int(request.form["customer_id"])
+        location_id = int(request.form["location_id"])
+        is_credit = request.form.get("is_credit") == "on"
+        payment_account_id = request.form.get("payment_account_id")
+        item_ids = request.form.getlist("item_id")
+        qtys = request.form.getlist("qty")
+        prices = request.form.getlist("unit_price")
+        vats = request.form.getlist("vat_rate")
+
+        if not item_ids:
+            flash("Add at least one line item.", "danger")
+            return redirect(url_for("sales.invoice_edit", invoice_id=invoice.id))
+        if not is_credit and not payment_account_id:
+            flash("Select a bank/cash account for a cash sale.", "danger")
+            return redirect(url_for("sales.invoice_edit", invoice_id=invoice.id))
+
+        # Reverse the original GL postings and stock movements first, while
+        # invoice.location_id / invoice.lines still reflect the old version.
+        _reverse_sales_invoice_postings(invoice, "Edit reversal of")
+        for line in list(invoice.lines):
+            db.session.delete(line)
+        db.session.flush()
+
+        invoice.customer_id = customer_id
+        invoice.location_id = location_id
+        invoice.is_credit = is_credit
+        invoice.narration = request.form.get("narration")
+
+        subtotal = Decimal("0")
+        vat_total = Decimal("0")
+        cogs_total = Decimal("0")
+
+        for iid, qty, price, vat in zip(item_ids, qtys, prices, vats):
+            item = Item.query.get(int(iid))
+            qty = Decimal(qty)
+            price = Decimal(price)
+            vat_rate = Decimal(vat or 0)
+            amount = qty * price
+            vat_amt = amount * vat_rate / 100
+
+            stock_entry = stock_service.move_stock(
+                current_user.company_id, item.id, location_id, "out", "sale", qty, None,
+                source_id=invoice.id,
+            )
+            cogs_total += stock_entry.value
+
+            db.session.add(SalesInvoiceLine(
+                invoice_id=invoice.id, item_id=item.id, qty=qty, unit_price=price,
+                unit_cost=stock_entry.unit_cost, vat_rate=vat_rate, amount=amount,
+            ))
+            subtotal += amount
+            vat_total += vat_amt
+
+        total = subtotal + vat_total
+        invoice.subtotal = subtotal
+        invoice.vat_amount = vat_total
+        invoice.total = total
+        invoice.status = POSTED
+
+        customer_ctrl = _control_account(CONTROL_CUSTOMER)
+        sales_acct = Account.query.filter_by(company_id=current_user.company_id, code="4000").first()
+        vat_output = Account.query.filter_by(company_id=current_user.company_id, code="2200").first()
+        cogs_acct = Account.query.filter_by(company_id=current_user.company_id, code="5000").first()
+        stock_acct = _control_account(CONTROL_STOCK)
+
+        lines = []
+        if is_credit:
+            lines.append(gl_service.dr(customer_ctrl.id, total, partner_type="customer", partner_id=customer_id, memo=f"Sales invoice {invoice.number} (edited)"))
+        else:
+            lines.append(gl_service.dr(int(payment_account_id), total, memo=f"Cash sale {invoice.number} (edited)"))
+        lines.append(gl_service.cr(sales_acct.id, subtotal, memo=f"Sales invoice {invoice.number} (edited)"))
+        if vat_total:
+            lines.append(gl_service.cr(vat_output.id, vat_total, memo=f"VAT on {invoice.number} (edited)"))
+        if cogs_total:
+            lines.append(gl_service.dr(cogs_acct.id, cogs_total, memo=f"COGS {invoice.number} (edited)"))
+            lines.append(gl_service.cr(stock_acct.id, cogs_total, memo=f"Stock issued {invoice.number} (edited)"))
+
+        entry = gl_service.post_journal(
+            current_user.company_id, invoice.date, "sales_invoice", lines,
+            narration=f"Sales invoice {invoice.number} (edited)", source_id=invoice.id, created_by=current_user.id,
+        )
+        invoice.journal_entry_id = entry.id
+
+        db.session.commit()
+        flash(f"Sales invoice {invoice.number} updated.", "success")
+        return redirect(url_for("sales.invoice_view", invoice_id=invoice.id))
+
+    return render_template(
+        "sales/invoice_form.html", customers=customers, items=items, locations=locations,
+        cash_bank=cash_bank, invoice=invoice,
+    )
+
+
+@bp.route("/invoices/<int:invoice_id>/delete", methods=["POST"])
+@login_required
+def invoice_delete(invoice_id):
+    require_role(ROLE_ADMIN, ROLE_SALES)
+    invoice = SalesInvoice.query.filter_by(id=invoice_id, company_id=current_user.company_id).first_or_404()
+    if _sales_invoice_in_use(invoice_id):
+        flash("This invoice has a receipt or return against it, so it cannot be deleted.", "danger")
+        return redirect(url_for("sales.invoice_view", invoice_id=invoice.id))
+
+    number = invoice.number
+    _reverse_sales_invoice_postings(invoice, "Deletion reversal of")
+    db.session.delete(invoice)
+    db.session.commit()
+    flash(f"Sales invoice {number} deleted. Its ledger and stock effects have been reversed.", "success")
+    return redirect(url_for("sales.invoice_list"))
 
 
 # ---------------- Receipt Entry ----------------

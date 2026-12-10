@@ -1,29 +1,29 @@
 {% extends "shared/base.html" %}
-{% block title %}New Sales Invoice{% endblock %}
+{% block title %}{{ "Edit Sales Invoice" if invoice else "New Sales Invoice" }}{% endblock %}
 {% block content %}
-<h3 class="mb-3">New Sales Invoice</h3>
+<h3 class="mb-3">{{ "Edit Sales Invoice " + invoice.number if invoice else "New Sales Invoice" }}</h3>
 <form method="post">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="row g-3 mb-3">
     <div class="col-md-3">
       <label class="form-label">Customer</label>
       <select name="customer_id" class="form-select" required>
-        {% for c in customers %}<option value="{{ c.id }}">{{ c.code }} — {{ c.name }}</option>{% endfor %}
+        {% for c in customers %}<option value="{{ c.id }}"{{ ' selected' if invoice and invoice.customer_id==c.id else '' }}>{{ c.code }} — {{ c.name }}</option>{% endfor %}
       </select>
     </div>
     <div class="col-md-3">
       <label class="form-label">Location (issuing stock from)</label>
       <select name="location_id" class="form-select" required>
-        {% for l in locations %}<option value="{{ l.id }}">{{ l.name }}</option>{% endfor %}
+        {% for l in locations %}<option value="{{ l.id }}"{{ ' selected' if invoice and invoice.location_id==l.id else '' }}>{{ l.name }}</option>{% endfor %}
       </select>
     </div>
     <div class="col-md-2 d-flex align-items-end">
       <div class="form-check">
-        <input class="form-check-input" type="checkbox" name="is_credit" id="is_credit" onchange="document.getElementById('paymentWrap').style.display=this.checked?'none':'block'">
+        <input class="form-check-input" type="checkbox" name="is_credit" id="is_credit" {{ "checked" if not invoice or invoice.is_credit }} onchange="document.getElementById('paymentWrap').style.display=this.checked?'none':'block'">
         <label class="form-check-label" for="is_credit">On invoice (credit sale)</label>
       </div>
     </div>
-    <div class="col-md-4" id="paymentWrap">
+    <div class="col-md-4" id="paymentWrap" style="{{ 'display:none' if not invoice or invoice.is_credit }}">
       <label class="form-label">Received into (cash sale)</label>
       <select name="payment_account_id" class="form-select">
         <option value="">— select —</option>
@@ -35,18 +35,21 @@
   <table class="table table-sm" id="lines">
     <thead><tr><th>Item code / name</th><th style="width:110px">Qty</th><th style="width:130px">Unit Price</th><th style="width:100px">VAT %</th><th style="width:140px" class="text-end">Line Total</th><th></th></tr></thead>
     <tbody>
+      {% set rows = invoice.lines if invoice else [None] %}
+      {% for row in rows %}
       <tr>
         <td>
           <select name="item_id" class="form-select form-select-sm">
-            {% for i in items %}<option value="{{ i.id }}" data-price="{{ i.sale_price }}" data-vatable="{{ 'true' if i.is_vatable else 'false' }}">{{ i.code }} — {{ i.name }}</option>{% endfor %}
+            {% for i in items %}<option value="{{ i.id }}" data-price="{{ i.sale_price }}" data-vatable="{{ 'true' if i.is_vatable else 'false' }}"{{ ' selected' if row and row.item_id==i.id else '' }}>{{ i.code }} — {{ i.name }}</option>{% endfor %}
           </select>
         </td>
-        <td><input type="number" step="0.001" name="qty" class="form-control form-control-sm line-input" value="1" required></td>
-        <td><input type="number" step="0.01" name="unit_price" class="form-control form-control-sm line-input" required></td>
-        <td><input type="number" step="0.01" name="vat_rate" class="form-control form-control-sm line-input" value="{{ default_vat }}"></td>
+        <td><input type="number" step="0.001" name="qty" class="form-control form-control-sm line-input" value="{{ row.qty if row else 1 }}" required></td>
+        <td><input type="number" step="0.01" name="unit_price" class="form-control form-control-sm line-input" value="{{ row.unit_price if row else '' }}" required></td>
+        <td><input type="number" step="0.01" name="vat_rate" class="form-control form-control-sm line-input" value="{{ row.vat_rate if row else default_vat }}"></td>
         <td class="text-end line-total fw-semibold">0.00</td>
         <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove(); recalc();">×</button></td>
       </tr>
+      {% endfor %}
     </tbody>
     <tfoot>
       <tr><th colspan="4" class="text-end">Subtotal</th><th class="text-end" id="ftSubtotal">0.00</th><th></th></tr>
@@ -58,11 +61,11 @@
 
   <div class="mb-3">
     <label class="form-label">Narration</label>
-    <input name="narration" class="form-control">
+    <input name="narration" class="form-control" value="{{ invoice.narration or '' if invoice else '' }}">
   </div>
 
-  <button class="btn btn-primary">Post invoice</button>
-  <a href="{{ url_for('sales.invoice_list') }}" class="btn btn-link">Cancel</a>
+  <button class="btn btn-primary">{{ "Save changes" if invoice else "Post invoice" }}</button>
+  <a href="{{ url_for('sales.invoice_view', invoice_id=invoice.id) if invoice else url_for('sales.invoice_list') }}" class="btn btn-link">Cancel</a>
 </form>
 
 <script>

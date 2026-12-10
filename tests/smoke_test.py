@@ -669,4 +669,161 @@ r = get("/general/journals/new")
 assert b"Smoke Test New Expense Account" in r.data
 print("44c. New account immediately available in Expense Invoice and Journal entry dropdowns OK")
 
+# 45. Sales Invoice and Purchase Invoice are now editable and deletable.
+#     Editing/deleting fully reverses the original GL postings and stock
+#     movement before re-posting (or removing) it, and an invoice already
+#     referenced by a Receipt/Payment or a Return is locked against both.
+with app.app_context():
+    from decimal import Decimal as _D
+    from app.models.masters import Item as _Item5, Customer as _Customer5, Supplier as _Supplier5
+    from app.models.sales import SalesInvoice as _SalesInvoice5
+    from app.models.purchase import PurchaseInvoice as _PurchaseInvoice5
+    from app.services import stock_service as _stock5, gl_service as _gl5
+
+post("/masters/customers", {"code": "CUS0002", "name": "Second Retail Co", "phone": "", "credit_limit": "0"})
+post("/masters/suppliers", {"code": "SUP0002", "name": "Second Supplier Co", "country": "UK"})
+post("/masters/items", {
+    "code": "ITM-EDIT", "name": "Editable Widget", "unit": "pcs", "category": "",
+    "cost_price": "10.00", "sale_price": "25.00", "reorder_level": "0", "is_vatable": "on",
+})
+with app.app_context():
+    cust5a_id = _Customer5.query.filter_by(code="CUS0001", company_id=fourth_id).first().id
+    cust5b_id = _Customer5.query.filter_by(code="CUS0002", company_id=fourth_id).first().id
+    sup5a_id = _Supplier5.query.filter_by(code="SUP0001", company_id=fourth_id).first().id
+    sup5b_id = _Supplier5.query.filter_by(code="SUP0002", company_id=fourth_id).first().id
+    item5_id = _Item5.query.filter_by(code="ITM-EDIT", company_id=fourth_id).first().id
+    # CUS0001/SUP0001 already carry balances from earlier sections in this
+    # same company — snapshot them so we can assert deltas, not absolutes.
+    cust5a_bal0 = _gl5.partner_balance(fourth_id, "customer", cust5a_id)
+    sup5a_bal0 = _gl5.partner_balance(fourth_id, "supplier", sup5a_id)
+
+# --- Purchase Invoice: edit (qty + supplier change), then delete ---
+post("/purchase/invoices/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "transport_amount": "0", "other_charges": "0",
+    "item_id": [str(item5_id)], "qty": ["50"], "unit_cost": ["10"], "vat_rate": ["20"],
+})
+with app.app_context():
+    pinv5 = _PurchaseInvoice5.query.filter_by(company_id=fourth_id).order_by(_PurchaseInvoice5.id.desc()).first()
+    pinv5_id, pinv5_number = pinv5.id, pinv5.number
+
+r = get(f"/purchase/invoices/{pinv5_id}")
+assert b"Edit" in r.data and b"Delete" in r.data
+print("45a. Purchase Invoice view page shows Edit/Delete when nothing is posted against it OK")
+
+post(f"/purchase/invoices/{pinv5_id}/edit", {
+    "supplier_id": str(sup5b_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "transport_amount": "25", "other_charges": "0", "supplier_ref": "edited-ref",
+    "item_id": [str(item5_id)], "qty": ["70"], "unit_cost": ["10"], "vat_rate": ["20"],
+})
+with app.app_context():
+    pinv5 = _PurchaseInvoice5.query.get(pinv5_id)
+    assert pinv5.supplier_id == sup5b_id and pinv5.supplier_ref == "edited-ref"
+    assert len(pinv5.lines) == 1 and pinv5.lines[0].qty == _D("70")
+    stock5 = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))
+    assert stock5[0] == _D("70.000"), stock5
+    assert _gl5.partner_balance(fourth_id, "supplier", sup5a_id) == sup5a_bal0
+    assert _gl5.partner_balance(fourth_id, "supplier", sup5b_id) == _D("-865.00"), \
+        _gl5.partner_balance(fourth_id, "supplier", sup5b_id)
+print("45b. Purchase Invoice edit re-posts GL + stock correctly (old postings fully reversed) OK")
+
+post(f"/purchase/invoices/{pinv5_id}/delete", {})
+with app.app_context():
+    assert _PurchaseInvoice5.query.get(pinv5_id) is None
+    stock5 = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))
+    assert stock5[0] == _D("0.000"), stock5
+    assert _gl5.partner_balance(fourth_id, "supplier", sup5b_id) == _D("0.00")
+print("45c. Purchase Invoice delete fully reverses GL + stock and removes the invoice OK")
+
+# --- Sales Invoice: edit (qty + customer change), then delete ---
+post("/purchase/invoices/new", {  # bring in stock to sell
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "transport_amount": "0", "other_charges": "0",
+    "item_id": [str(item5_id)], "qty": ["100"], "unit_cost": ["10"], "vat_rate": ["20"],
+})
+with app.app_context():
+    stock5_before = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))
+
+post("/sales/invoices/new", {
+    "customer_id": str(cust5a_id), "location_id": str(loc4_id), "is_credit": "on",
+    "item_id": [str(item5_id)], "qty": ["5"], "unit_price": ["25"], "vat_rate": ["20"],
+})
+with app.app_context():
+    sinv5 = _SalesInvoice5.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice5.id.desc()).first()
+    sinv5_id = sinv5.id
+
+post(f"/sales/invoices/{sinv5_id}/edit", {
+    "customer_id": str(cust5b_id), "location_id": str(loc4_id), "is_credit": "on",
+    "item_id": [str(item5_id)], "qty": ["8"], "unit_price": ["25"], "vat_rate": ["20"], "narration": "edited",
+})
+with app.app_context():
+    sinv5 = _SalesInvoice5.query.get(sinv5_id)
+    assert sinv5.customer_id == cust5b_id and sinv5.narration == "edited"
+    assert len(sinv5.lines) == 1 and sinv5.lines[0].qty == _D("8")
+    assert sinv5.total == _D("8") * 25 * _D("1.2")
+    stock5_after_edit = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))
+    assert stock5_after_edit[0] == stock5_before[0] - 8, (stock5_after_edit, stock5_before)
+    assert _gl5.partner_balance(fourth_id, "customer", cust5a_id) == cust5a_bal0
+    assert _gl5.partner_balance(fourth_id, "customer", cust5b_id) == _D("8") * 25 * _D("1.2")
+print("45d. Sales Invoice edit re-posts GL + stock correctly (old postings fully reversed) OK")
+
+post(f"/sales/invoices/{sinv5_id}/delete", {})
+with app.app_context():
+    assert _SalesInvoice5.query.get(sinv5_id) is None
+    stock5_after_delete = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))
+    assert stock5_after_delete[0] == stock5_before[0], (stock5_after_delete, stock5_before)
+    assert _gl5.partner_balance(fourth_id, "customer", cust5b_id) == _D("0.00")
+print("45e. Sales Invoice delete fully reverses GL + stock and removes the invoice OK")
+
+# --- Locked once a Receipt/Payment/Return references the invoice ---
+post("/sales/invoices/new", {
+    "customer_id": str(cust5a_id), "location_id": str(loc4_id), "is_credit": "on",
+    "item_id": [str(item5_id)], "qty": ["2"], "unit_price": ["25"], "vat_rate": ["20"],
+})
+with app.app_context():
+    sinv5b = _SalesInvoice5.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice5.id.desc()).first()
+    sinv5b_id = sinv5b.id
+
+post("/sales/receipts/new", {
+    "customer_id": str(cust5a_id), "deposit_account_id": str(bank4_id), "invoice_id": str(sinv5b_id),
+    "amount": "10", "narration": "part payment",
+})
+r = post(f"/sales/invoices/{sinv5b_id}/edit", {
+    "customer_id": str(cust5a_id), "location_id": str(loc4_id), "is_credit": "on",
+    "item_id": [str(item5_id)], "qty": ["999"], "unit_price": ["25"], "vat_rate": ["20"],
+})
+assert b"can no longer be edited" in r.data
+r = post(f"/sales/invoices/{sinv5b_id}/delete", {})
+assert b"cannot be deleted" in r.data
+with app.app_context():
+    assert _SalesInvoice5.query.get(sinv5b_id) is not None
+r = get(f"/sales/invoices/{sinv5b_id}")
+assert b"Locked" in r.data
+print("45f. Sales Invoice with a Receipt against it is locked against edit/delete OK")
+
+post("/purchase/invoices/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "transport_amount": "0", "other_charges": "0",
+    "item_id": [str(item5_id)], "qty": ["10"], "unit_cost": ["10"], "vat_rate": ["20"],
+})
+with app.app_context():
+    pinv5b = _PurchaseInvoice5.query.filter_by(company_id=fourth_id).order_by(_PurchaseInvoice5.id.desc()).first()
+    pinv5b_id = pinv5b.id
+
+post("/purchase/payments/new", {
+    "supplier_id": str(sup5a_id), "paid_from_account_id": str(bank4_id), "invoice_id": str(pinv5b_id),
+    "amount": "10", "narration": "part payment",
+})
+r = post(f"/purchase/invoices/{pinv5b_id}/edit", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "transport_amount": "0", "other_charges": "0",
+    "item_id": [str(item5_id)], "qty": ["999"], "unit_cost": ["10"], "vat_rate": ["20"],
+})
+assert b"can no longer be edited" in r.data
+r = post(f"/purchase/invoices/{pinv5b_id}/delete", {})
+assert b"cannot be deleted" in r.data
+with app.app_context():
+    assert _PurchaseInvoice5.query.get(pinv5b_id) is not None
+print("45g. Purchase Invoice with a Payment against it is locked against edit/delete OK")
+
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")
