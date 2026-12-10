@@ -586,4 +586,31 @@ r = get(f"/reports/supplier-statement?supplier_id={sup4_id}")
 assert b"25.00" in r.data, "Payment should appear on the supplier's own statement sub-ledger"
 print("41. Supplier Payment posts correctly (bank reduced, supplier statement updated), view+print+PDF OK")
 
+# 42. Base currency is editable on Company Profile, and the newly-selected
+#     currency becomes the system default (dashboard symbol, and the
+#     Purchase Invoice currency selector/exchange-rate label).
+with app.app_context():
+    assert fourth.base_currency == "GBP", fourth.base_currency
+
+r = get("/setup/profile")
+assert "Base currency" in r.data.decode()
+
+r = post("/setup/profile", {
+    "name": "Fourth Co", "base_currency": "USD", "financial_year_start_month": "1",
+})
+with app.app_context():
+    fourth = _Company4.query.get(fourth_id)
+    assert fourth.base_currency == "USD", fourth.base_currency
+print("42a. Base currency editable on Company Profile OK")
+
+r = get("/")
+assert "$" in r.data.decode()
+print("42b. Dashboard reflects the newly-selected base currency OK")
+
+r = get("/purchase/invoices/new")
+html = r.data.decode()
+assert '"USD" selected' in html
+assert "Exchange rate to base (USD)" in html
+print("42c. Purchase Invoice currency selector defaults to the new base currency OK")
+
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")

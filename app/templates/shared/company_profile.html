@@ -16,6 +16,15 @@
   </div>
   <div class="mb-2"><label class="form-label">Website</label><input name="website" class="form-control" value="{{ company.website or '' }}" placeholder="https://"></div>
   <div class="mb-3">
+    <label class="form-label">Base currency</label>
+    <select name="base_currency" class="form-select">
+      <option value="USD" {{ "selected" if company.base_currency=="USD" else "" }}>USD — US Dollar</option>
+      <option value="GBP" {{ "selected" if company.base_currency=="GBP" else "" }}>GBP — British Pound</option>
+      <option value="CNY" {{ "selected" if company.base_currency=="CNY" else "" }}>CNY — Chinese Yuan</option>
+    </select>
+    <div class="form-text">The currency your books, invoices, dashboard and reports are kept in. Changing this does not convert any existing figures.</div>
+  </div>
+  <div class="mb-3">
     <label class="form-label">Financial year starts in</label>
     <select name="financial_year_start_month" class="form-select">
       {% for num, label in months %}

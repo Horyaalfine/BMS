@@ -396,6 +396,7 @@ def profile():
         company.phone = request.form.get("phone")
         company.email = request.form.get("email")
         company.website = request.form.get("website")
+        company.base_currency = request.form.get("base_currency") or company.base_currency
         company.financial_year_start_month = int(request.form.get("financial_year_start_month") or 1)
         company.vat_rate = _dec(request.form.get("vat_rate"), "0")
         db.session.commit()

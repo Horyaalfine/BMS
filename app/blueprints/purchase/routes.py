@@ -39,7 +39,7 @@ def invoice_new():
         require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
         supplier_id = int(request.form["supplier_id"])
         location_id = int(request.form["location_id"])
-        currency_code = request.form.get("currency_code", "GBP")
+        currency_code = request.form.get("currency_code") or current_user.company.base_currency
         fx_rate = Decimal(request.form.get("fx_rate") or 1)
         transport_amount = Decimal(request.form.get("transport_amount") or 0)
         other_charges = Decimal(request.form.get("other_charges") or 0)
