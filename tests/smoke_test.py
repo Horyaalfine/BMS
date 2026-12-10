@@ -658,10 +658,15 @@ assert "Total Assets" in html
 print("44a. Chart of Accounts groups by type with subtotals OK")
 
 r = post("/coa/new", {"code": "7999", "name": "Smoke Test New Expense Account", "type": "expense"})
-assert b"Account created" in r.data
-r = get("/coa/")
-assert b"Smoke Test New Expense Account" in r.data
+assert b"created" in r.data and b"Smoke Test New Expense Account" in r.data
 print("44b. New account appears in grouped Chart of Accounts immediately OK")
+
+with app.app_context():
+    from app.models.coa import Account as _Account44
+    new_acct44 = _Account44.query.filter_by(company_id=fourth_id, code="7999").first()
+assert f'id="account-{new_acct44.id}"'.encode() in r.data
+assert b"scrollIntoView" in r.data
+print("44b2. New account is auto-scrolled to and highlighted on the Chart of Accounts page OK")
 
 r = get("/general/expense-invoices/new")
 assert b"Smoke Test New Expense Account" in r.data

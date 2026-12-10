@@ -13,7 +13,7 @@
     <thead><tr><th>Code</th><th>Name</th><th>Control</th><th class="text-end">Balance</th></tr></thead>
     <tbody>
     {% for a in g.accounts %}
-      <tr>
+      <tr id="account-{{ a.id }}">
         <td>{{ a.code }}</td>
         <td>{{ a.name }}{% if not a.is_active %} <span class="badge bg-secondary">Inactive</span>{% endif %}</td>
         <td>{{ a.control_type or "" }}</td>
@@ -29,4 +29,17 @@
 {% else %}
 <p class="text-secondary">No accounts yet.</p>
 {% endfor %}
+
+{% if highlight_id %}
+<script>
+(function () {
+  const row = document.getElementById('account-{{ highlight_id }}');
+  if (!row) return;
+  row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  row.style.transition = 'background-color 1.2s ease';
+  row.style.backgroundColor = '#fff3cd';
+  setTimeout(() => { row.style.backgroundColor = ''; }, 2000);
+})();
+</script>
+{% endif %}
 {% endblock %}

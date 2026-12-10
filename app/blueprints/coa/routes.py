@@ -38,7 +38,8 @@ def index():
         subtotal = sum((balances[a.id] for a in rows), Decimal("0"))
         groups.append({"type": type_, "label": label, "accounts": rows, "subtotal": subtotal})
 
-    return render_template("coa/index.html", groups=groups, balances=balances)
+    highlight_id = request.args.get("new", type=int)
+    return render_template("coa/index.html", groups=groups, balances=balances, highlight_id=highlight_id)
 
 
 @bp.route("/new", methods=["GET", "POST"])
@@ -59,6 +60,6 @@ def new():
             )
             db.session.add(acct)
             db.session.commit()
-            flash("Account created.", "success")
-            return redirect(url_for("coa.index"))
+            flash(f"Account {acct.code} — {acct.name} created.", "success")
+            return redirect(url_for("coa.index", new=acct.id))
     return render_template("coa/form.html", account_types=ACCOUNT_TYPES)
