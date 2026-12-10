@@ -503,4 +503,24 @@ r = client.get(f"/reports/cash-bank/pdf?account_id={bank4_id}", follow_redirects
 assert r.status_code == 200 and r.data[:4] == b"%PDF"
 print("38f. Customer / Supplier statement and Bank-Cash Book printable + PDF export all OK")
 
+# 39. Item master: an existing item (created with no cost/sale price) can be
+#     edited afterwards to set/adjust its prices.
+with app.app_context():
+    from app.models.masters import Item as _Item4
+    item4 = _Item4.query.filter_by(code="ITM0001", company_id=fourth_id).first()
+    item4_row_id = item4.id
+
+r = get(f"/masters/items/{item4_row_id}/edit")
+assert b"Edit Item" in r.data
+r = post(f"/masters/items/{item4_row_id}/edit", {
+    "code": "ITM0001", "name": "Widget A", "unit": "pcs", "category": "Widgets",
+    "cost_price": "12.50", "sale_price": "29.99", "reorder_level": "5",
+})
+with app.app_context():
+    item4 = _Item4.query.get(item4_row_id)
+    assert str(item4.cost_price) == "12.50" and str(item4.sale_price) == "29.99", (item4.cost_price, item4.sale_price)
+r = get("/masters/items")
+assert b"12.50" in r.data and b"29.99" in r.data
+print("39. Item master: existing item cost/sale price editable OK")
+
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")

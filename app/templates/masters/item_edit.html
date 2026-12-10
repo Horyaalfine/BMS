@@ -1,0 +1,23 @@
+{% extends "shared/base.html" %}
+{% block title %}Edit Item{% endblock %}
+{% block content %}
+<h3 class="mb-3">Edit Item — {{ item.code }}</h3>
+<div class="row g-3">
+  <div class="col-md-4">
+    <div class="card"><div class="card-body">
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-2"><label class="form-label small">Code</label><input name="code" class="form-control form-control-sm" value="{{ item.code }}"></div>
+        <div class="mb-2"><label class="form-label small">Name</label><input name="name" class="form-control form-control-sm" value="{{ item.name }}" required></div>
+        <div class="mb-2"><label class="form-label small">Unit</label><input name="unit" class="form-control form-control-sm" value="{{ item.unit }}"></div>
+        <div class="mb-2"><label class="form-label small">Category</label><input name="category" class="form-control form-control-sm" value="{{ item.category or '' }}"></div>
+        <div class="mb-2"><label class="form-label small">Cost price</label><input type="number" step="0.01" name="cost_price" class="form-control form-control-sm" value="{{ item.cost_price }}"></div>
+        <div class="mb-2"><label class="form-label small">Sale price</label><input type="number" step="0.01" name="sale_price" class="form-control form-control-sm" value="{{ item.sale_price }}"></div>
+        <div class="mb-2"><label class="form-label small">Reorder level</label><input type="number" step="0.01" name="reorder_level" class="form-control form-control-sm" value="{{ item.reorder_level }}"></div>
+        <button class="btn btn-primary btn-sm w-100">Save changes</button>
+        <a href="{{ url_for('masters.items') }}" class="btn btn-link btn-sm w-100">Cancel</a>
+      </form>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

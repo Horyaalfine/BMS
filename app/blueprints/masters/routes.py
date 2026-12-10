@@ -40,6 +40,26 @@ def items():
     return render_template("masters/items.html", rows=rows, next_code=_next_code(Item, current_user.company_id, "ITM"))
 
 
+@bp.route("/items/<int:item_id>/edit", methods=["GET", "POST"])
+@login_required
+def item_edit(item_id):
+    item = Item.query.filter_by(id=item_id, company_id=current_user.company_id).first_or_404()
+    if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
+        item.code = request.form.get("code") or item.code
+        item.name = request.form.get("name", "").strip() or item.name
+        item.unit = request.form.get("unit", "pcs")
+        item.category = request.form.get("category")
+        item.cost_price = request.form.get("cost_price") or 0
+        item.sale_price = request.form.get("sale_price") or 0
+        item.reorder_level = request.form.get("reorder_level") or 0
+        db.session.commit()
+        flash("Item updated.", "success")
+        return redirect(url_for("masters.items"))
+
+    return render_template("masters/item_edit.html", item=item)
+
+
 # ---------- Customers ----------
 @bp.route("/customers", methods=["GET", "POST"])
 @login_required
