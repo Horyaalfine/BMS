@@ -25,6 +25,7 @@ PREFIXES = {
     "delivery_challan": "DC",
     "proforma_invoice": "PFI",
     "purchase_order": "PO",
+    "payment": "PV",
 }
 
 

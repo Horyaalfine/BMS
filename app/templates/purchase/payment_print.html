@@ -1,0 +1,19 @@
+{% extends "shared/print_base.html" %}
+{% block title %}Payment {{ payment.number }}{% endblock %}
+{% block doc_title %}PAYMENT{% endblock %}
+{% block doc_meta %}
+  No: {{ payment.number }}<br>
+  Date: {{ payment.date }}
+{% endblock %}
+{% block body %}
+<table class="doc-table">
+  <tr><th style="width:220px;">Paid to</th><td>{{ payment.supplier.name }}</td></tr>
+  <tr><th>Paid from</th><td>{{ payment.paid_from_account.code }} — {{ payment.paid_from_account.name }}</td></tr>
+  {% if payment.invoice %}<tr><th>Against invoice</th><td>{{ payment.invoice.number }}</td></tr>{% endif %}
+  {% if payment.narration %}<tr><th>Narration</th><td>{{ payment.narration }}</td></tr>{% endif %}
+</table>
+
+<table class="totals-table" style="margin-top:20px; width:300px; margin-left:auto;">
+  <tr><td class="label grand">Amount Paid</td><td class="text-end grand">{{ "%.2f"|format(payment.amount) }}</td></tr>
+</table>
+{% endblock %}

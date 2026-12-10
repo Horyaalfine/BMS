@@ -1,0 +1,21 @@
+{% extends "shared/base.html" %}
+{% block title %}Payment {{ payment.number }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center">
+  <h3>Payment {{ payment.number }}</h3>
+  <div>
+    <a href="{{ url_for('purchase.payment_print', payment_id=payment.id) }}" class="btn btn-outline-secondary btn-sm">🖨️ Print / Export PDF</a>
+    <a href="{{ url_for('purchase.payment_list') }}" class="btn btn-link">← Back</a>
+  </div>
+</div>
+<div class="card mt-3"><div class="card-body">
+  <table class="table table-sm">
+    <tr><th style="width:200px">Date</th><td>{{ payment.date }}</td></tr>
+    <tr><th>Supplier</th><td>{{ payment.supplier.name }}</td></tr>
+    <tr><th>Paid from</th><td>{{ payment.paid_from_account.code }} — {{ payment.paid_from_account.name }}</td></tr>
+    {% if payment.invoice %}<tr><th>Against invoice</th><td><a href="{{ url_for('purchase.invoice_view', invoice_id=payment.invoice.id) }}">{{ payment.invoice.number }}</a></td></tr>{% endif %}
+    <tr><th>Amount</th><td class="fw-semibold">{{ "%.2f"|format(payment.amount) }}</td></tr>
+    {% if payment.narration %}<tr><th>Narration</th><td>{{ payment.narration }}</td></tr>{% endif %}
+  </table>
+</div></div>
+{% endblock %}

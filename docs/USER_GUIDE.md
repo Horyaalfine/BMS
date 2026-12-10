@@ -310,7 +310,27 @@ ordered from a supplier before the goods actually arrive. It does
    apportioned exactly as in section 7.1) and marks the order as
    "converted".
 
-### 7.3 Purchase Return Invoice
+### 7.3 Payment Entry
+
+A Purchase Invoice always books the cost as a payable to the supplier,
+whether you'll pay immediately or later — that's standard practice, and
+it's also what drives your stock and VAT postings. Use **Payment Entry**
+to then record paying that supplier (whether straight away, in full,
+part-paid, or weeks later):
+
+1. **Purchase → Payment Entry → New payment.**
+2. Choose the **supplier**, which **bank/cash account** it's paid from,
+   and the **amount**.
+3. Save. This reduces that bank/cash account and clears down what you
+   owe the supplier, and shows correctly on their Supplier Statement.
+4. Open any payment to **Print / Export PDF** it.
+
+So for an everyday cash purchase, the two-step process is: **Purchase
+Invoice** (receives the stock, posts the payable and VAT) → **Payment
+Entry** (settles it from cash/bank straight away). For a credit purchase
+you'll pay later, just leave the second step until you actually pay.
+
+### 7.4 Purchase Return Invoice
 
 When you return goods to a supplier (e.g. defective items):
 

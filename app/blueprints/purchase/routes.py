@@ -5,15 +5,15 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_required, current_user
 
 from app.extensions import db
-from app.models.coa import Account, CONTROL_SUPPLIER, CONTROL_STOCK
+from app.models.coa import Account, CONTROL_SUPPLIER, CONTROL_STOCK, CONTROL_BANK, CONTROL_CASH
 from app.models.masters import Supplier, Item, StockLocation
-from app.models.purchase import PurchaseInvoice, PurchaseInvoiceLine, POSTED
+from app.models.purchase import PurchaseInvoice, PurchaseInvoiceLine, Payment, POSTED
 from app.models.returns import PurchaseReturn, PurchaseReturnLine
 from app.models.pipeline import PurchaseOrder, PurchaseOrderLine, OPEN, CONVERTED
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_WAREHOUSE
 from app.services import gl_service, stock_service
 from app.services.numbering import next_number
-from app.utils import require_role
+from app.utils import require_role, render_printable
 
 bp = Blueprint("purchase", __name__)
 
@@ -141,6 +141,89 @@ def invoice_new():
 def invoice_view(invoice_id):
     invoice = PurchaseInvoice.query.filter_by(id=invoice_id, company_id=current_user.company_id).first_or_404()
     return render_template("purchase/invoice_view.html", invoice=invoice)
+
+
+# ---------------- Supplier Payment ----------------
+@bp.route("/payments")
+@login_required
+def payment_list():
+    rows = Payment.query.filter_by(company_id=current_user.company_id).order_by(Payment.id.desc()).all()
+    return render_template("purchase/payment_list.html", rows=rows)
+
+
+@bp.route("/payments/new", methods=["GET", "POST"])
+@login_required
+def payment_new():
+    suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
+    cash_bank = Account.query.filter(
+        Account.company_id == current_user.company_id,
+        Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
+    ).all()
+
+    if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_ACCOUNTS)
+        supplier_id = int(request.form["supplier_id"])
+        paid_from_account_id = int(request.form["paid_from_account_id"])
+        amount = Decimal(request.form["amount"])
+        invoice_id = request.form.get("invoice_id") or None
+
+        payment = Payment(
+            company_id=current_user.company_id,
+            number=next_number(Payment, current_user.company_id, "payment"),
+            date=datetime.utcnow().date(),
+            supplier_id=supplier_id,
+            paid_from_account_id=paid_from_account_id,
+            invoice_id=int(invoice_id) if invoice_id else None,
+            amount=amount,
+            narration=request.form.get("narration"),
+            created_by=current_user.id,
+        )
+        db.session.add(payment)
+        db.session.flush()
+
+        supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
+        lines = [
+            gl_service.dr(supplier_ctrl.id, amount, partner_type="supplier", partner_id=supplier_id, memo=f"Payment {payment.number}"),
+            gl_service.cr(paid_from_account_id, amount, memo=f"Payment {payment.number}"),
+        ]
+        entry = gl_service.post_journal(
+            current_user.company_id, payment.date, "payment", lines,
+            narration=f"Payment {payment.number}", source_id=payment.id, created_by=current_user.id,
+        )
+        payment.journal_entry_id = entry.id
+        db.session.commit()
+        flash(f"Payment {payment.number} posted.", "success")
+        return redirect(url_for("purchase.payment_list"))
+
+    return render_template("purchase/payment_form.html", suppliers=suppliers, cash_bank=cash_bank)
+
+
+@bp.route("/payments/<int:payment_id>")
+@login_required
+def payment_view(payment_id):
+    payment = Payment.query.filter_by(id=payment_id, company_id=current_user.company_id).first_or_404()
+    return render_template("purchase/payment_view.html", payment=payment)
+
+
+@bp.route("/payments/<int:payment_id>/print")
+@login_required
+def payment_print(payment_id):
+    payment = Payment.query.filter_by(id=payment_id, company_id=current_user.company_id).first_or_404()
+    return render_printable(
+        "purchase/payment_print.html", payment=payment,
+        pdf_url=url_for("purchase.payment_pdf", payment_id=payment.id),
+        back_url=url_for("purchase.payment_view", payment_id=payment.id),
+    )
+
+
+@bp.route("/payments/<int:payment_id>/pdf")
+@login_required
+def payment_pdf(payment_id):
+    payment = Payment.query.filter_by(id=payment_id, company_id=current_user.company_id).first_or_404()
+    return render_printable(
+        "purchase/payment_print.html", pdf=True, payment=payment,
+        pdf_filename=f"Payment-{payment.number}.pdf",
+    )
 
 
 # ---------------- Purchase Return (Debit Note) ----------------

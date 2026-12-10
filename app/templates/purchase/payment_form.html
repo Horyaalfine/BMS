@@ -1,0 +1,22 @@
+{% extends "shared/base.html" %}
+{% block title %}New Payment{% endblock %}
+{% block content %}
+<h3>New Supplier Payment</h3>
+<form method="post" class="card p-3" style="max-width:480px;">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="mb-2"><label class="form-label">Supplier</label>
+    <select name="supplier_id" class="form-select" required>
+      {% for s in suppliers %}<option value="{{ s.id }}">{{ s.code }} — {{ s.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="mb-2"><label class="form-label">Paid from</label>
+    <select name="paid_from_account_id" class="form-select" required>
+      {% for a in cash_bank %}<option value="{{ a.id }}">{{ a.code }} — {{ a.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="mb-2"><label class="form-label">Amount</label><input type="number" step="0.01" name="amount" class="form-control" required></div>
+  <div class="mb-2"><label class="form-label">Narration</label><input name="narration" class="form-control"></div>
+  <button class="btn btn-primary">Post payment</button>
+  <a href="{{ url_for('purchase.payment_list') }}" class="btn btn-link">Cancel</a>
+</form>
+{% endblock %}

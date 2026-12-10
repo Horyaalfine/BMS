@@ -554,4 +554,36 @@ with app.app_context():
     assert item4_used.is_active is True
 print("40c. Deactivated item reactivated via toggle OK")
 
+# 41. Supplier Payment: pay a supplier from a bank/cash account, correctly
+#     reducing the bank balance and the supplier's payable, visible on the
+#     Supplier Statement, printable/PDF just like Receipts and statements.
+with app.app_context():
+    from app.services.gl_service import account_balance as _account_balance4
+    bank4_balance_before = _account_balance4(bank4_id)
+
+r = get("/purchase/payments/new")
+assert b"Supplier Payment" in r.data
+r = post("/purchase/payments/new", {
+    "supplier_id": str(sup4_id), "paid_from_account_id": str(bank4_id), "amount": "25.00",
+    "narration": "Part settlement",
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    from app.models.purchase import Payment as _Payment4
+    pay4 = _Payment4.query.filter_by(company_id=fourth_id).order_by(_Payment4.id.desc()).first()
+    pay4_id = pay4.id
+    bank4_balance_after = _account_balance4(bank4_id)
+    assert bank4_balance_after == bank4_balance_before - 25, (bank4_balance_before, bank4_balance_after)
+
+r = get(f"/purchase/payments/{pay4_id}")
+assert b"25.00" in r.data
+r = get(f"/purchase/payments/{pay4_id}/print")
+assert b"PAYMENT" in r.data and b"Download PDF" in r.data
+r = client.get(f"/purchase/payments/{pay4_id}/pdf", follow_redirects=True)
+assert r.status_code == 200 and r.mimetype == "application/pdf" and r.data[:4] == b"%PDF"
+
+r = get(f"/reports/supplier-statement?supplier_id={sup4_id}")
+assert b"25.00" in r.data, "Payment should appear on the supplier's own statement sub-ledger"
+print("41. Supplier Payment posts correctly (bank reduced, supplier statement updated), view+print+PDF OK")
+
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")
