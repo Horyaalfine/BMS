@@ -7,9 +7,12 @@
   <div class="row g-3 mb-3">
     <div class="col-md-3">
       <label class="form-label">Supplier</label>
-      <select name="supplier_id" class="form-select" required>
-        {% for s in suppliers %}<option value="{{ s.id }}"{{ ' selected' if invoice and invoice.supplier_id==s.id else '' }}>{{ s.code }} — {{ s.name }} ({{ s.country or "" }})</option>{% endfor %}
-      </select>
+      <div class="d-flex gap-1">
+        <select name="supplier_id" id="supplier_id" class="form-select" required>
+          {% for s in suppliers %}<option value="{{ s.id }}"{{ ' selected' if invoice and invoice.supplier_id==s.id else '' }}>{{ s.code }} — {{ s.name }} ({{ s.country or "" }})</option>{% endfor %}
+        </select>
+        <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#newSupplierModal" title="New supplier">+</button>
+      </div>
     </div>
     <div class="col-md-2">
       <label class="form-label">Supplier's invoice ref</label>
@@ -74,6 +77,64 @@
   <button class="btn btn-primary">{{ "Save changes" if invoice else "Post purchase invoice" }}</button>
   <a href="{{ url_for('purchase.invoice_view', invoice_id=invoice.id) if invoice else url_for('purchase.invoice_list') }}" class="btn btn-link">Cancel</a>
 </form>
+
+<!-- Quick "new supplier" modal, so a missing supplier doesn't need a trip to Masters -->
+<div class="modal fade" id="newSupplierModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">New supplier</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div id="newSupplierError" class="alert alert-danger py-2 d-none"></div>
+        <div class="mb-2"><label class="form-label">Name</label><input id="nsName" class="form-control" required></div>
+        <div class="row g-2">
+          <div class="col-6"><label class="form-label">Code (optional)</label><input id="nsCode" class="form-control" placeholder="auto"></div>
+          <div class="col-6"><label class="form-label">Country</label><input id="nsCountry" class="form-control"></div>
+        </div>
+        <div class="row g-2 mt-0">
+          <div class="col-6"><label class="form-label">Phone</label><input id="nsPhone" class="form-control"></div>
+          <div class="col-6"><label class="form-label">Email</label><input id="nsEmail" class="form-control"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-link" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="nsSave">Save supplier</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.getElementById('nsSave').addEventListener('click', function () {
+  const name = document.getElementById('nsName').value.trim();
+  const errBox = document.getElementById('newSupplierError');
+  errBox.classList.add('d-none');
+  if (!name) { errBox.textContent = 'Name is required.'; errBox.classList.remove('d-none'); return; }
+  const data = new FormData();
+  data.append('csrf_token', '{{ csrf_token() }}');
+  data.append('name', name);
+  data.append('code', document.getElementById('nsCode').value.trim());
+  data.append('country', document.getElementById('nsCountry').value.trim());
+  data.append('phone', document.getElementById('nsPhone').value.trim());
+  data.append('email', document.getElementById('nsEmail').value.trim());
+  fetch('{{ url_for("masters.supplier_quick_add") }}', { method: 'POST', body: data })
+    .then(r => r.json().then(body => ({ ok: r.ok, body })))
+    .then(({ ok, body }) => {
+      if (!ok) { errBox.textContent = body.error || 'Could not save supplier.'; errBox.classList.remove('d-none'); return; }
+      const sel = document.getElementById('supplier_id');
+      const opt = document.createElement('option');
+      opt.value = body.id; opt.textContent = body.label;
+      sel.appendChild(opt);
+      sel.value = body.id;
+      ['nsName', 'nsCode', 'nsCountry', 'nsPhone', 'nsEmail'].forEach(id => document.getElementById(id).value = '');
+      bootstrap.Modal.getOrCreateInstance(document.getElementById('newSupplierModal')).hide();
+    })
+    .catch(() => { errBox.textContent = 'Could not save supplier — please try again.'; errBox.classList.remove('d-none'); });
+});
+</script>
+
 <script>
 const DEFAULT_VAT = "{{ default_vat }}";
 function addLine() {

@@ -7,9 +7,12 @@
   <div class="row g-3 mb-3">
     <div class="col-md-3">
       <label class="form-label">Customer</label>
-      <select name="customer_id" class="form-select" required>
-        {% for c in customers %}<option value="{{ c.id }}"{{ ' selected' if invoice and invoice.customer_id==c.id else '' }}>{{ c.code }} — {{ c.name }}</option>{% endfor %}
-      </select>
+      <div class="d-flex gap-1">
+        <select name="customer_id" id="customer_id" class="form-select" required>
+          {% for c in customers %}<option value="{{ c.id }}"{{ ' selected' if invoice and invoice.customer_id==c.id else '' }}>{{ c.code }} — {{ c.name }}</option>{% endfor %}
+        </select>
+        <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#newCustomerModal" title="New customer">+</button>
+      </div>
     </div>
     <div class="col-md-3">
       <label class="form-label">Location (issuing stock from)</label>
@@ -67,6 +70,64 @@
   <button class="btn btn-primary">{{ "Save changes" if invoice else "Post invoice" }}</button>
   <a href="{{ url_for('sales.invoice_view', invoice_id=invoice.id) if invoice else url_for('sales.invoice_list') }}" class="btn btn-link">Cancel</a>
 </form>
+
+<!-- Quick "new customer" modal, so a missing customer doesn't need a trip to Masters -->
+<div class="modal fade" id="newCustomerModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">New customer</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div id="newCustomerError" class="alert alert-danger py-2 d-none"></div>
+        <div class="mb-2"><label class="form-label">Name</label><input id="ncName" class="form-control" required></div>
+        <div class="row g-2">
+          <div class="col-6"><label class="form-label">Code (optional)</label><input id="ncCode" class="form-control" placeholder="auto"></div>
+          <div class="col-6"><label class="form-label">Credit limit</label><input id="ncCreditLimit" type="number" step="0.01" class="form-control" value="0"></div>
+        </div>
+        <div class="row g-2 mt-0">
+          <div class="col-6"><label class="form-label">Phone</label><input id="ncPhone" class="form-control"></div>
+          <div class="col-6"><label class="form-label">Email</label><input id="ncEmail" class="form-control"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-link" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="ncSave">Save customer</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.getElementById('ncSave').addEventListener('click', function () {
+  const name = document.getElementById('ncName').value.trim();
+  const errBox = document.getElementById('newCustomerError');
+  errBox.classList.add('d-none');
+  if (!name) { errBox.textContent = 'Name is required.'; errBox.classList.remove('d-none'); return; }
+  const data = new FormData();
+  data.append('csrf_token', '{{ csrf_token() }}');
+  data.append('name', name);
+  data.append('code', document.getElementById('ncCode').value.trim());
+  data.append('credit_limit', document.getElementById('ncCreditLimit').value || '0');
+  data.append('phone', document.getElementById('ncPhone').value.trim());
+  data.append('email', document.getElementById('ncEmail').value.trim());
+  fetch('{{ url_for("masters.customer_quick_add") }}', { method: 'POST', body: data })
+    .then(r => r.json().then(body => ({ ok: r.ok, body })))
+    .then(({ ok, body }) => {
+      if (!ok) { errBox.textContent = body.error || 'Could not save customer.'; errBox.classList.remove('d-none'); return; }
+      const sel = document.getElementById('customer_id');
+      const opt = document.createElement('option');
+      opt.value = body.id; opt.textContent = body.label;
+      sel.appendChild(opt);
+      sel.value = body.id;
+      ['ncName', 'ncCode', 'ncPhone', 'ncEmail'].forEach(id => document.getElementById(id).value = '');
+      document.getElementById('ncCreditLimit').value = '0';
+      bootstrap.Modal.getOrCreateInstance(document.getElementById('newCustomerModal')).hide();
+    })
+    .catch(() => { errBox.textContent = 'Could not save customer — please try again.'; errBox.classList.remove('d-none'); });
+});
+</script>
 
 <script>
 const DEFAULT_VAT = "{{ default_vat }}";

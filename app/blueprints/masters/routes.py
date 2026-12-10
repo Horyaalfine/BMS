@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify
 from flask_login import login_required, current_user
 
 from app.extensions import db
@@ -138,6 +138,34 @@ def customers():
     return render_template("masters/customers.html", rows=rows, next_code=_next_code(Customer, current_user.company_id, "CUS"))
 
 
+@bp.route("/customers/quick-add", methods=["POST"])
+@login_required
+def customer_quick_add():
+    """Create a customer from a small inline form (e.g. the one shown
+    next to the Customer dropdown on the Sales Invoice screen) and
+    return it as JSON so the page can add it to the dropdown without a
+    full navigation."""
+    require_role(ROLE_ADMIN, ROLE_SALES, ROLE_ACCOUNTS)
+    name = request.form.get("name", "").strip()
+    if not name:
+        return jsonify({"error": "Name is required."}), 400
+    code = request.form.get("code", "").strip() or _next_code(Customer, current_user.company_id, "CUS")
+    if Customer.query.filter_by(company_id=current_user.company_id, code=code).first():
+        return jsonify({"error": f"A customer with code {code} already exists."}), 400
+    c = Customer(
+        company_id=current_user.company_id,
+        code=code,
+        name=name,
+        phone=request.form.get("phone"),
+        email=request.form.get("email"),
+        address=request.form.get("address"),
+        credit_limit=request.form.get("credit_limit") or 0,
+    )
+    db.session.add(c)
+    db.session.commit()
+    return jsonify({"id": c.id, "code": c.code, "name": c.name, "label": f"{c.code} — {c.name}"})
+
+
 # ---------- Suppliers ----------
 @bp.route("/suppliers", methods=["GET", "POST"])
 @login_required
@@ -162,6 +190,38 @@ def suppliers():
 
     rows = Supplier.query.filter_by(company_id=current_user.company_id).order_by(Supplier.code).all()
     return render_template("masters/suppliers.html", rows=rows, next_code=_next_code(Supplier, current_user.company_id, "SUP"))
+
+
+@bp.route("/suppliers/quick-add", methods=["POST"])
+@login_required
+def supplier_quick_add():
+    """Create a supplier from a small inline form (e.g. the one shown
+    next to the Supplier dropdown on the Purchase Invoice screen) and
+    return it as JSON so the page can add it to the dropdown without a
+    full navigation."""
+    require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
+    name = request.form.get("name", "").strip()
+    if not name:
+        return jsonify({"error": "Name is required."}), 400
+    code = request.form.get("code", "").strip() or _next_code(Supplier, current_user.company_id, "SUP")
+    if Supplier.query.filter_by(company_id=current_user.company_id, code=code).first():
+        return jsonify({"error": f"A supplier with code {code} already exists."}), 400
+    s = Supplier(
+        company_id=current_user.company_id,
+        code=code,
+        name=name,
+        phone=request.form.get("phone"),
+        email=request.form.get("email"),
+        address=request.form.get("address"),
+        country=request.form.get("country"),
+        default_currency=request.form.get("default_currency") or "GBP",
+    )
+    db.session.add(s)
+    db.session.commit()
+    return jsonify({
+        "id": s.id, "code": s.code, "name": s.name, "country": s.country or "",
+        "label": f"{s.code} — {s.name} ({s.country or ''})",
+    })
 
 
 # ---------- Depositors ----------

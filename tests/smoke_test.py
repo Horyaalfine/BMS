@@ -826,4 +826,49 @@ with app.app_context():
     assert _PurchaseInvoice5.query.get(pinv5b_id) is not None
 print("45g. Purchase Invoice with a Payment against it is locked against edit/delete OK")
 
+# 46. "New customer" / "New supplier" quick-add next to the dropdown on the
+#     Sales Invoice / Purchase Invoice forms, so a missing customer or
+#     supplier doesn't need a trip to Masters first.
+sinv_new_html = get("/sales/invoices/new").data.decode()
+assert 'id="newCustomerModal"' in sinv_new_html
+assert 'data-bs-target="#newCustomerModal"' in sinv_new_html
+pinv_new_html = get("/purchase/invoices/new").data.decode()
+assert 'id="newSupplierModal"' in pinv_new_html
+assert 'data-bs-target="#newSupplierModal"' in pinv_new_html
+print("46a. Sales/Purchase Invoice forms show a quick-add modal next to the dropdown OK")
+
+r = client.post("/masters/customers/quick-add", data={"name": "Quick Add Customer", "credit_limit": "250"})
+assert r.status_code == 200, r.data
+quick_cust = r.get_json()
+assert quick_cust["name"] == "Quick Add Customer" and quick_cust["code"]
+quick_cust_id = quick_cust["id"]
+print("46b. Customer quick-add endpoint creates a customer and returns it as JSON OK")
+
+r = client.post("/masters/suppliers/quick-add", data={"name": "Quick Add Supplier", "country": "France"})
+assert r.status_code == 200, r.data
+quick_supp = r.get_json()
+assert quick_supp["name"] == "Quick Add Supplier" and quick_supp["code"]
+quick_supp_id = quick_supp["id"]
+print("46c. Supplier quick-add endpoint creates a supplier and returns it as JSON OK")
+
+r = client.post("/masters/customers/quick-add", data={"name": ""})
+assert r.status_code == 400 and r.get_json()["error"]
+r = client.post("/masters/customers/quick-add", data={"name": "Dup Customer", "code": quick_cust["code"]})
+assert r.status_code == 400 and r.get_json()["error"]
+print("46d. Quick-add rejects a blank name or a duplicate code with a 400 + error message OK")
+
+# the quick-added customer/supplier must be usable immediately, with no
+# extra setup, exactly like one created the normal way through Masters
+post("/purchase/invoices/new", {
+    "supplier_id": str(quick_supp_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "transport_amount": "0", "other_charges": "0",
+    "item_id": [str(item5_id)], "qty": ["3"], "unit_cost": ["10"], "vat_rate": ["20"],
+})
+r = post("/sales/invoices/new", {
+    "customer_id": str(quick_cust_id), "location_id": str(loc4_id), "is_credit": "on",
+    "item_id": [str(item5_id)], "qty": ["1"], "unit_price": ["25"], "vat_rate": ["20"],
+})
+assert b"posted" in r.data
+print("46e. A quick-added customer/supplier can be used immediately to post an invoice OK")
+
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")
