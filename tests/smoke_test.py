@@ -523,4 +523,35 @@ r = get("/masters/items")
 assert b"12.50" in r.data and b"29.99" in r.data
 print("39. Item master: existing item cost/sale price editable OK")
 
+# 40. Item master: delete. An unused item is hard-deleted; an item with
+#     transactions against it is deactivated instead (never removed), and
+#     can be reactivated via the toggle.
+post("/masters/items", {
+    "code": "ITM0002", "name": "Widget B (unused)", "unit": "pcs", "category": "Widgets",
+    "cost_price": "10", "sale_price": "20", "reorder_level": "0",
+})
+with app.app_context():
+    item40_unused = _Item4.query.filter_by(code="ITM0002", company_id=fourth_id).first()
+    item40_unused_id = item40_unused.id
+
+# item4_row_id (ITM0001) already has a sales invoice line against it from
+# check 38d, so deleting it must deactivate rather than remove it.
+r = post(f"/masters/items/{item4_row_id}/delete", {})
+assert b"deactivated instead" in r.data
+with app.app_context():
+    item4_used = _Item4.query.get(item4_row_id)
+    assert item4_used is not None and item4_used.is_active is False, "In-use item should be deactivated, not removed"
+print("40a. In-use item deactivated instead of deleted (transactions preserved) OK")
+
+r = post(f"/masters/items/{item40_unused_id}/delete", {})
+with app.app_context():
+    assert _Item4.query.get(item40_unused_id) is None, "Unused item should have been hard-deleted"
+print("40b. Unused item hard-deleted OK")
+
+r = post(f"/masters/items/{item4_row_id}/toggle-active", {})
+with app.app_context():
+    item4_used = _Item4.query.get(item4_row_id)
+    assert item4_used.is_active is True
+print("40c. Deactivated item reactivated via toggle OK")
+
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")

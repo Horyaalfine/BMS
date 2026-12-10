@@ -60,6 +60,57 @@ def item_edit(item_id):
     return render_template("masters/item_edit.html", item=item)
 
 
+def _item_in_use(item_id):
+    """True if this item is referenced by any transaction line/stock record."""
+    from app.models.purchase import PurchaseInvoiceLine
+    from app.models.sales import SalesInvoiceLine
+    from app.models.stock_extra import StockReconciliationLine
+    from app.models.dc_book import DeliveryChallanLine
+    from app.models.pipeline import QuotationLine, SalesOrderLine, ProformaInvoiceLine, PurchaseOrderLine
+    from app.models.returns import SalesReturnLine, PurchaseReturnLine
+    from app.models.stock import StockLedgerEntry, StockTransferLine
+
+    for model in (
+        PurchaseInvoiceLine, SalesInvoiceLine, StockReconciliationLine, DeliveryChallanLine,
+        QuotationLine, SalesOrderLine, ProformaInvoiceLine, PurchaseOrderLine,
+        SalesReturnLine, PurchaseReturnLine, StockLedgerEntry, StockTransferLine,
+    ):
+        if model.query.filter_by(item_id=item_id).first():
+            return True
+    return False
+
+
+@bp.route("/items/<int:item_id>/delete", methods=["POST"])
+@login_required
+def item_delete(item_id):
+    require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
+    item = Item.query.filter_by(id=item_id, company_id=current_user.company_id).first_or_404()
+    if _item_in_use(item.id):
+        item.is_active = False
+        db.session.commit()
+        flash(
+            f"{item.code} — {item.name} has transactions against it, so it can't be deleted. "
+            "It has been deactivated instead and will no longer appear when creating new transactions.",
+            "warning",
+        )
+    else:
+        db.session.delete(item)
+        db.session.commit()
+        flash(f"{item.code} — {item.name} deleted.", "success")
+    return redirect(url_for("masters.items"))
+
+
+@bp.route("/items/<int:item_id>/toggle-active", methods=["POST"])
+@login_required
+def item_toggle_active(item_id):
+    require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
+    item = Item.query.filter_by(id=item_id, company_id=current_user.company_id).first_or_404()
+    item.is_active = not item.is_active
+    db.session.commit()
+    flash(f"{item.code} is now {'active' if item.is_active else 'inactive'}.", "success")
+    return redirect(url_for("masters.items"))
+
+
 # ---------- Customers ----------
 @bp.route("/customers", methods=["GET", "POST"])
 @login_required

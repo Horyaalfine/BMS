@@ -22,11 +22,26 @@
   <div class="col-md-8">
     <div class="card"><div class="card-body">
       <table class="table table-sm">
-        <thead><tr><th>Code</th><th>Name</th><th>Unit</th><th>Category</th><th class="text-end">Cost</th><th class="text-end">Sale</th><th></th></tr></thead>
+        <thead><tr><th>Code</th><th>Name</th><th>Unit</th><th>Category</th><th class="text-end">Cost</th><th class="text-end">Sale</th><th>Status</th><th></th></tr></thead>
         <tbody>
         {% for i in rows %}
-          <tr><td>{{ i.code }}</td><td>{{ i.name }}</td><td>{{ i.unit }}</td><td>{{ i.category or "" }}</td><td class="text-end">{{ "%.2f"|format(i.cost_price) }}</td><td class="text-end">{{ "%.2f"|format(i.sale_price) }}</td><td><a href="{{ url_for('masters.item_edit', item_id=i.id) }}" class="btn btn-outline-secondary btn-sm">Edit</a></td></tr>
-        {% else %}<tr><td colspan="7" class="text-secondary">No items yet.</td></tr>{% endfor %}
+          <tr class="{{ 'text-secondary' if not i.is_active }}">
+            <td>{{ i.code }}</td><td>{{ i.name }}</td><td>{{ i.unit }}</td><td>{{ i.category or "" }}</td>
+            <td class="text-end">{{ "%.2f"|format(i.cost_price) }}</td><td class="text-end">{{ "%.2f"|format(i.sale_price) }}</td>
+            <td>{% if i.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-secondary">Inactive</span>{% endif %}</td>
+            <td class="text-nowrap">
+              <a href="{{ url_for('masters.item_edit', item_id=i.id) }}" class="btn btn-outline-secondary btn-sm">Edit</a>
+              <form method="post" action="{{ url_for('masters.item_toggle_active', item_id=i.id) }}" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn-outline-secondary btn-sm">{{ "Deactivate" if i.is_active else "Activate" }}</button>
+              </form>
+              <form method="post" action="{{ url_for('masters.item_delete', item_id=i.id) }}" class="d-inline" onsubmit="return confirm('Delete {{ i.code }} — {{ i.name }}? If it has transactions against it, it will be deactivated instead of deleted.');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn-outline-danger btn-sm">Delete</button>
+              </form>
+            </td>
+          </tr>
+        {% else %}<tr><td colspan="8" class="text-secondary">No items yet.</td></tr>{% endfor %}
         </tbody>
       </table>
     </div></div>
