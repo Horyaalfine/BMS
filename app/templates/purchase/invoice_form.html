@@ -46,9 +46,12 @@
       {% for row in rows %}
       <tr>
         <td>
-          <select name="item_id" class="form-select form-select-sm">
-            {% for i in items %}<option value="{{ i.id }}" data-cost="{{ i.cost_price }}" data-vatable="{{ 'true' if i.is_vatable else 'false' }}"{{ ' selected' if row and row.item_id==i.id else '' }}>{{ i.code }} — {{ i.name }}</option>{% endfor %}
-          </select>
+          <div class="d-flex gap-1">
+            <select name="item_id" class="form-select form-select-sm item-select">
+              {% for i in items %}<option value="{{ i.id }}" data-cost="{{ i.cost_price }}" data-vatable="{{ 'true' if i.is_vatable else 'false' }}"{{ ' selected' if row and row.item_id==i.id else '' }}>{{ i.code }} — {{ i.name }}</option>{% endfor %}
+            </select>
+            <button type="button" class="btn btn-sm btn-outline-secondary" title="New item" onclick="openNewItemModal(this)">+</button>
+          </div>
         </td>
         <td><input type="number" step="0.001" name="qty" class="form-control form-control-sm line-input" value="{{ row.qty if row else 1 }}" required></td>
         <td><input type="number" step="0.01" name="unit_cost" class="form-control form-control-sm line-input" value="{{ row.unit_cost if row else '' }}" required></td>
@@ -132,6 +135,96 @@ document.getElementById('nsSave').addEventListener('click', function () {
       bootstrap.Modal.getOrCreateInstance(document.getElementById('newSupplierModal')).hide();
     })
     .catch(() => { errBox.textContent = 'Could not save supplier — please try again.'; errBox.classList.remove('d-none'); });
+});
+</script>
+
+<!-- Quick "new item" modal, so an item not yet registered doesn't need a trip to Masters -->
+<div class="modal fade" id="newItemModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">New item</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div id="newItemError" class="alert alert-danger py-2 d-none"></div>
+        <div class="mb-2"><label class="form-label">Name</label><input id="niName" class="form-control" required></div>
+        <div class="row g-2">
+          <div class="col-6"><label class="form-label">Code (optional)</label><input id="niCode" class="form-control" placeholder="auto"></div>
+          <div class="col-6"><label class="form-label">Unit</label><input id="niUnit" class="form-control" value="pcs"></div>
+        </div>
+        <div class="row g-2 mt-0">
+          <div class="col-6"><label class="form-label">Cost price</label><input id="niCostPrice" type="number" step="0.01" class="form-control" value="0"></div>
+          <div class="col-6"><label class="form-label">Sale price</label><input id="niSalePrice" type="number" step="0.01" class="form-control" value="0"></div>
+        </div>
+        <div class="row g-2 mt-0">
+          <div class="col-6"><label class="form-label">Reorder level</label><input id="niReorderLevel" type="number" step="1" class="form-control" value="0"></div>
+          <div class="col-6 d-flex align-items-end">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="niVatable" checked>
+              <label class="form-check-label" for="niVatable">VATable</label>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-link" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="niSave">Save item</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let _newItemTargetRow = null;
+function openNewItemModal(btn) {
+  _newItemTargetRow = btn.closest('tr');
+  document.getElementById('newItemError').classList.add('d-none');
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('newItemModal')).show();
+}
+document.getElementById('niSave').addEventListener('click', function () {
+  const name = document.getElementById('niName').value.trim();
+  const errBox = document.getElementById('newItemError');
+  errBox.classList.add('d-none');
+  if (!name) { errBox.textContent = 'Name is required.'; errBox.classList.remove('d-none'); return; }
+  const data = new FormData();
+  data.append('csrf_token', '{{ csrf_token() }}');
+  data.append('name', name);
+  data.append('code', document.getElementById('niCode').value.trim());
+  data.append('unit', document.getElementById('niUnit').value.trim() || 'pcs');
+  data.append('cost_price', document.getElementById('niCostPrice').value || '0');
+  data.append('sale_price', document.getElementById('niSalePrice').value || '0');
+  data.append('reorder_level', document.getElementById('niReorderLevel').value || '0');
+  if (document.getElementById('niVatable').checked) data.append('is_vatable', 'on');
+  fetch('{{ url_for("masters.item_quick_add") }}', { method: 'POST', body: data })
+    .then(r => r.json().then(body => ({ ok: r.ok, body })))
+    .then(({ ok, body }) => {
+      if (!ok) { errBox.textContent = body.error || 'Could not save item.'; errBox.classList.remove('d-none'); return; }
+      // add the new item to every item dropdown on the form (not just the
+      // row that opened the modal), so any other line can pick it too
+      document.querySelectorAll('select.item-select').forEach(sel => {
+        const opt = document.createElement('option');
+        opt.value = body.id;
+        opt.textContent = body.label;
+        opt.dataset.cost = body.cost_price;
+        opt.dataset.vatable = body.is_vatable ? 'true' : 'false';
+        sel.appendChild(opt);
+      });
+      if (_newItemTargetRow) {
+        const sel = _newItemTargetRow.querySelector('select.item-select');
+        sel.value = body.id;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      document.getElementById('niName').value = '';
+      document.getElementById('niCode').value = '';
+      document.getElementById('niUnit').value = 'pcs';
+      document.getElementById('niCostPrice').value = '0';
+      document.getElementById('niSalePrice').value = '0';
+      document.getElementById('niReorderLevel').value = '0';
+      document.getElementById('niVatable').checked = true;
+      bootstrap.Modal.getOrCreateInstance(document.getElementById('newItemModal')).hide();
+    })
+    .catch(() => { errBox.textContent = 'Could not save item — please try again.'; errBox.classList.remove('d-none'); });
 });
 </script>
 

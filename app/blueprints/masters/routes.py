@@ -41,6 +41,40 @@ def items():
     return render_template("masters/items.html", rows=rows, next_code=_next_code(Item, current_user.company_id, "ITM"))
 
 
+@bp.route("/items/quick-add", methods=["POST"])
+@login_required
+def item_quick_add():
+    """Create an item from a small inline form (e.g. the one shown next
+    to a line's item dropdown on the Purchase Invoice screen) and return
+    it as JSON so the page can add it to every item dropdown on the form
+    without a full navigation."""
+    require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
+    name = request.form.get("name", "").strip()
+    if not name:
+        return jsonify({"error": "Name is required."}), 400
+    code = request.form.get("code", "").strip() or _next_code(Item, current_user.company_id, "ITM")
+    if Item.query.filter_by(company_id=current_user.company_id, code=code).first():
+        return jsonify({"error": f"An item with code {code} already exists."}), 400
+    item = Item(
+        company_id=current_user.company_id,
+        code=code,
+        name=name,
+        unit=request.form.get("unit", "pcs") or "pcs",
+        category=request.form.get("category"),
+        cost_price=request.form.get("cost_price") or 0,
+        sale_price=request.form.get("sale_price") or 0,
+        reorder_level=request.form.get("reorder_level") or 0,
+        is_vatable=bool(request.form.get("is_vatable")),
+    )
+    db.session.add(item)
+    db.session.commit()
+    return jsonify({
+        "id": item.id, "code": item.code, "name": item.name,
+        "cost_price": str(item.cost_price), "sale_price": str(item.sale_price),
+        "is_vatable": item.is_vatable, "label": f"{item.code} — {item.name}",
+    })
+
+
 @bp.route("/items/<int:item_id>/edit", methods=["GET", "POST"])
 @login_required
 def item_edit(item_id):

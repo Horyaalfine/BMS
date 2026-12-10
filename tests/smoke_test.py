@@ -876,4 +876,38 @@ r = post("/sales/invoices/new", {
 assert b"posted" in r.data
 print("46e. A quick-added customer/supplier can be used immediately to post an invoice OK")
 
+# 47. "New item" quick-add next to each line's item dropdown on the
+#     Purchase Invoice form, so an item not yet registered doesn't need a
+#     trip to Masters first.
+pinv_new_html2 = get("/purchase/invoices/new").data.decode()
+assert 'id="newItemModal"' in pinv_new_html2
+assert 'onclick="openNewItemModal(this)"' in pinv_new_html2
+assert 'item-select' in pinv_new_html2
+print("47a. Purchase Invoice form shows a quick-add modal next to each line's item dropdown OK")
+
+r = client.post("/masters/items/quick-add", data={
+    "name": "Quick Add Item", "unit": "pcs", "cost_price": "7.5", "sale_price": "15", "is_vatable": "on",
+})
+assert r.status_code == 200, r.data
+quick_item = r.get_json()
+assert quick_item["name"] == "Quick Add Item" and quick_item["code"] and quick_item["is_vatable"] is True
+quick_item_id = quick_item["id"]
+print("47b. Item quick-add endpoint creates an item and returns it as JSON OK")
+
+r = client.post("/masters/items/quick-add", data={"name": ""})
+assert r.status_code == 400 and r.get_json()["error"]
+r = client.post("/masters/items/quick-add", data={"name": "Dup Item", "code": quick_item["code"]})
+assert r.status_code == 400 and r.get_json()["error"]
+print("47c. Quick-add rejects a blank name or a duplicate code with a 400 + error message OK")
+
+post("/purchase/invoices/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "transport_amount": "0", "other_charges": "0",
+    "item_id": [str(quick_item_id)], "qty": ["4"], "unit_cost": ["7.5"], "vat_rate": ["20"],
+})
+with app.app_context():
+    stock_qi = _stock5.current_balance(fourth_id, quick_item_id, int(loc4_id))
+    assert stock_qi[0] == _D("4.000"), stock_qi
+print("47d. A quick-added item can be used immediately to post a purchase invoice OK")
+
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")
