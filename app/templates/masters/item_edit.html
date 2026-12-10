@@ -14,6 +14,10 @@
         <div class="mb-2"><label class="form-label small">Cost price</label><input type="number" step="0.01" name="cost_price" class="form-control form-control-sm" value="{{ item.cost_price }}"></div>
         <div class="mb-2"><label class="form-label small">Sale price</label><input type="number" step="0.01" name="sale_price" class="form-control form-control-sm" value="{{ item.sale_price }}"></div>
         <div class="mb-2"><label class="form-label small">Reorder level</label><input type="number" step="0.01" name="reorder_level" class="form-control form-control-sm" value="{{ item.reorder_level }}"></div>
+        <div class="mb-2 form-check">
+          <input type="checkbox" name="is_vatable" class="form-check-input" id="editItemVatable" {{ "checked" if item.is_vatable }}>
+          <label class="form-check-label small" for="editItemVatable">VATable</label>
+        </div>
         <button class="btn btn-primary btn-sm w-100">Save changes</button>
         <a href="{{ url_for('masters.items') }}" class="btn btn-link btn-sm w-100">Cancel</a>
       </form>

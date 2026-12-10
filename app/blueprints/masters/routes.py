@@ -30,6 +30,7 @@ def items():
             cost_price=request.form.get("cost_price") or 0,
             sale_price=request.form.get("sale_price") or 0,
             reorder_level=request.form.get("reorder_level") or 0,
+            is_vatable=bool(request.form.get("is_vatable")),
         )
         db.session.add(item)
         db.session.commit()
@@ -53,6 +54,7 @@ def item_edit(item_id):
         item.cost_price = request.form.get("cost_price") or 0
         item.sale_price = request.form.get("sale_price") or 0
         item.reorder_level = request.form.get("reorder_level") or 0
+        item.is_vatable = bool(request.form.get("is_vatable"))
         db.session.commit()
         flash("Item updated.", "success")
         return redirect(url_for("masters.items"))

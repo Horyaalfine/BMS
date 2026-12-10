@@ -41,7 +41,7 @@ print("2. Default locations OK")
 # 3. Add an item
 r = post("/masters/items", {
     "code": "ITM0001", "name": "Widget A", "unit": "pcs", "category": "Widgets",
-    "cost_price": "10.00", "sale_price": "25.00", "reorder_level": "5",
+    "cost_price": "10.00", "sale_price": "25.00", "reorder_level": "5", "is_vatable": "on",
 })
 assert b"Widget A" in r.data
 print("3. Item OK")
@@ -73,7 +73,7 @@ print("Locations found:", loc_ids)
 warehouse_id = [i for i, n in loc_ids if n == "Main Warehouse"][0]
 outlet_id = [i for i, n in loc_ids if n == "Retail Outlet"][0]
 
-item_id = _re.search(r'<option value="(\d+)" data-price="25.00">', html).group(1)
+item_id = _re.search(r'<option value="(\d+)" data-price="25.00"', html).group(1)
 customer_id = _re.search(r'<option value="(\d+)">CUS0001', html).group(1)
 
 # 7. Post opening balances: capital 10,000 into bank, give the depositor 2000,
@@ -435,7 +435,7 @@ print("38b. Company VAT rate editable on Company Profile OK")
 
 post("/masters/items", {
     "code": "ITM0001", "name": "Widget A", "unit": "pcs", "category": "Widgets",
-    "cost_price": "10.00", "sale_price": "25.00", "reorder_level": "5",
+    "cost_price": "10.00", "sale_price": "25.00", "reorder_level": "5", "is_vatable": "on",
 })
 post("/masters/customers", {"code": "CUS0001", "name": "Acme Ltd", "phone": "0123456789"})
 post("/masters/suppliers", {"code": "SUP0001", "name": "Acme Supplies", "country": "UK", "default_currency": "GBP"})
@@ -446,7 +446,7 @@ assert 'value="20.00"' in inv_form_html or 'value="20"' in inv_form_html, \
     "Sales invoice VAT field should default to the company's VAT rate"
 loc_ids4 = re.findall(r'<option value="(\d+)">(Main Warehouse|Retail Outlet)', inv_form_html)
 loc4_id = loc_ids4[0][0]
-item4_id = re.search(r'<option value="(\d+)" data-price="25.00">', inv_form_html).group(1)
+item4_id = re.search(r'<option value="(\d+)" data-price="25.00"', inv_form_html).group(1)
 print("38c. Sales invoice form shows default company VAT + Line Total column OK")
 
 with app.app_context():
@@ -514,7 +514,7 @@ r = get(f"/masters/items/{item4_row_id}/edit")
 assert b"Edit Item" in r.data
 r = post(f"/masters/items/{item4_row_id}/edit", {
     "code": "ITM0001", "name": "Widget A", "unit": "pcs", "category": "Widgets",
-    "cost_price": "12.50", "sale_price": "29.99", "reorder_level": "5",
+    "cost_price": "12.50", "sale_price": "29.99", "reorder_level": "5", "is_vatable": "on",
 })
 with app.app_context():
     item4 = _Item4.query.get(item4_row_id)
@@ -528,7 +528,7 @@ print("39. Item master: existing item cost/sale price editable OK")
 #     can be reactivated via the toggle.
 post("/masters/items", {
     "code": "ITM0002", "name": "Widget B (unused)", "unit": "pcs", "category": "Widgets",
-    "cost_price": "10", "sale_price": "20", "reorder_level": "0",
+    "cost_price": "10", "sale_price": "20", "reorder_level": "0", "is_vatable": "on",
 })
 with app.app_context():
     item40_unused = _Item4.query.filter_by(code="ITM0002", company_id=fourth_id).first()
@@ -612,5 +612,38 @@ html = r.data.decode()
 assert '"USD" selected' in html
 assert "Exchange rate to base (USD)" in html
 print("42c. Purchase Invoice currency selector defaults to the new base currency OK")
+
+# 43. Item master: an item can be marked VATable or not. The VATable flag
+#     is saved on create/edit, shown on the Item Master list, and the
+#     transaction-entry forms carry it through so a non-VATable item's
+#     line defaults its VAT% to 0 instead of the company's VAT rate.
+post("/masters/items", {
+    "code": "ITM0003", "name": "Zero-rated Book", "unit": "pcs", "category": "",
+    "cost_price": "5", "sale_price": "10", "reorder_level": "0",
+})  # is_vatable checkbox omitted -> unchecked -> not VATable
+with app.app_context():
+    item_nv = _Item4.query.filter_by(code="ITM0003", company_id=fourth_id).first()
+    assert item_nv.is_vatable is False, item_nv.is_vatable
+    item_nv_id = item_nv.id
+print("43a. New item without the VATable checkbox saves as not VATable OK")
+
+r = get("/masters/items")
+assert b"VATable" in r.data and b"No VAT" in r.data
+print("43b. Item Master list shows VAT status badges OK")
+
+for form_url in ("/sales/invoices/new", "/purchase/invoices/new", "/sales/returns/new", "/purchase/returns/new"):
+    r = get(form_url)
+    html = r.data.decode()
+    assert 'data-vatable="true"' in html and 'data-vatable="false"' in html, form_url
+print("43c. Sales/Purchase invoice and return forms all carry item VATable flags OK")
+
+r = post(f"/masters/items/{item_nv_id}/edit", {
+    "code": "ITM0003", "name": "Zero-rated Book", "unit": "pcs", "category": "",
+    "cost_price": "5", "sale_price": "10", "reorder_level": "0", "is_vatable": "on",
+})
+with app.app_context():
+    item_nv2 = _Item4.query.get(item_nv_id)
+    assert item_nv2.is_vatable is True
+print("43d. VATable flag editable afterwards OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")

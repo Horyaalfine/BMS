@@ -41,7 +41,7 @@
       <tr>
         <td>
           <select name="item_id" class="form-select form-select-sm">
-            {% for i in items %}<option value="{{ i.id }}" data-cost="{{ i.cost_price }}">{{ i.code }} — {{ i.name }}</option>{% endfor %}
+            {% for i in items %}<option value="{{ i.id }}" data-cost="{{ i.cost_price }}" data-vatable="{{ 'true' if i.is_vatable else 'false' }}">{{ i.code }} — {{ i.name }}</option>{% endfor %}
           </select>
         </td>
         <td><input type="number" step="0.001" name="qty" class="form-control form-control-sm line-input" value="1" required></td>
@@ -100,8 +100,11 @@ function recalc() {
 }
 document.getElementById('lines').addEventListener('change', function(e){
   if (e.target.name === 'item_id') {
-    const cost = e.target.selectedOptions[0].dataset.cost || 0;
+    const opt = e.target.selectedOptions[0];
+    const cost = opt.dataset.cost || 0;
     e.target.closest('tr').querySelector('[name=unit_cost]').value = cost;
+    const vatField = e.target.closest('tr').querySelector('[name=vat_rate]');
+    vatField.value = (opt.dataset.vatable === 'false') ? '0' : DEFAULT_VAT;
   }
   recalc();
 });

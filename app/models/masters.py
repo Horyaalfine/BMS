@@ -58,6 +58,7 @@ class Item(db.Model):
     sale_price = db.Column(db.Numeric(18, 2), default=0)
     reorder_level = db.Column(db.Numeric(18, 2), default=0)
     is_active = db.Column(db.Boolean, default=True)
+    is_vatable = db.Column(db.Boolean, nullable=False, default=True)  # some items carry no VAT
 
     __table_args__ = (
         db.UniqueConstraint("company_id", "code", name="uq_item_company_code"),
