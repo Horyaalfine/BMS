@@ -1,13 +1,24 @@
+from decimal import Decimal
+
 from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_required, current_user
 
 from app.extensions import db
-from app.models.coa import Account, ACCOUNT_TYPES
+from app.models.coa import Account, ACCOUNT_TYPES, ASSET, LIABILITY, EQUITY, INCOME, EXPENSE
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS
 from app.services.gl_service import account_balance
 from app.utils import roles_required
 
 bp = Blueprint("coa", __name__)
+
+# Display order and labels for grouping the Chart of Accounts.
+TYPE_GROUPS = [
+    (ASSET, "Assets"),
+    (LIABILITY, "Liabilities"),
+    (EQUITY, "Equity"),
+    (INCOME, "Income"),
+    (EXPENSE, "Expenses"),
+]
 
 
 @bp.route("/")
@@ -18,7 +29,16 @@ def index():
         .order_by(Account.code).all()
     )
     balances = {a.id: account_balance(a.id) for a in accounts}
-    return render_template("coa/index.html", accounts=accounts, balances=balances)
+
+    groups = []
+    for type_, label in TYPE_GROUPS:
+        rows = [a for a in accounts if a.type == type_]
+        if not rows:
+            continue
+        subtotal = sum((balances[a.id] for a in rows), Decimal("0"))
+        groups.append({"type": type_, "label": label, "accounts": rows, "subtotal": subtotal})
+
+    return render_template("coa/index.html", groups=groups, balances=balances)
 
 
 @bp.route("/new", methods=["GET", "POST"])

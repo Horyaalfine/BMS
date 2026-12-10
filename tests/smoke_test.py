@@ -646,4 +646,27 @@ with app.app_context():
     assert item_nv2.is_vatable is True
 print("43d. VATable flag editable afterwards OK")
 
+# 44. Chart of Accounts: accounts are grouped by type (Assets, Liabilities,
+#     Equity, Income, Expenses) with a subtotal per group, and a newly
+#     created account is immediately available both there and in other
+#     account-picking dropdowns (Expense Invoice, manual Journal entry).
+r = get("/coa/")
+html = r.data.decode()
+for label in ("Assets", "Liabilities", "Equity", "Income", "Expenses"):
+    assert label in html, label
+assert "Total Assets" in html
+print("44a. Chart of Accounts groups by type with subtotals OK")
+
+r = post("/coa/new", {"code": "7999", "name": "Smoke Test New Expense Account", "type": "expense"})
+assert b"Account created" in r.data
+r = get("/coa/")
+assert b"Smoke Test New Expense Account" in r.data
+print("44b. New account appears in grouped Chart of Accounts immediately OK")
+
+r = get("/general/expense-invoices/new")
+assert b"Smoke Test New Expense Account" in r.data
+r = get("/general/journals/new")
+assert b"Smoke Test New Expense Account" in r.data
+print("44c. New account immediately available in Expense Invoice and Journal entry dropdowns OK")
+
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")
