@@ -1,0 +1,19 @@
+{% extends "shared/print_base.html" %}
+{% block title %}Receipt {{ receipt.number }}{% endblock %}
+{% block doc_title %}RECEIPT{% endblock %}
+{% block doc_meta %}
+  No: {{ receipt.number }}<br>
+  Date: {{ receipt.date }}
+{% endblock %}
+{% block body %}
+<table class="doc-table">
+  <tr><th style="width:220px;">Received from</th><td>{{ receipt.customer.name }}</td></tr>
+  <tr><th>Received into</th><td>{{ receipt.deposit_account.code }} — {{ receipt.deposit_account.name }}</td></tr>
+  {% if receipt.invoice %}<tr><th>Against invoice</th><td>{{ receipt.invoice.number }}</td></tr>{% endif %}
+  {% if receipt.narration %}<tr><th>Narration</th><td>{{ receipt.narration }}</td></tr>{% endif %}
+</table>
+
+<table class="totals-table" style="margin-top:20px; width:300px; margin-left:auto;">
+  <tr><td class="label grand">Amount Received</td><td class="text-end grand">{{ "%.2f"|format(receipt.amount) }}</td></tr>
+</table>
+{% endblock %}

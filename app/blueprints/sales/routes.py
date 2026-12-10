@@ -13,7 +13,7 @@ from app.models.pipeline import ProformaInvoice, ProformaInvoiceLine, OPEN, CONV
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES
 from app.services import gl_service, stock_service
 from app.services.numbering import next_number
-from app.utils import require_role
+from app.utils import require_role, render_printable
 
 bp = Blueprint("sales", __name__)
 
@@ -199,6 +199,34 @@ def receipt_new():
         return redirect(url_for("sales.receipt_list"))
 
     return render_template("sales/receipt_form.html", customers=customers, cash_bank=cash_bank)
+
+
+@bp.route("/receipts/<int:receipt_id>")
+@login_required
+def receipt_view(receipt_id):
+    receipt = Receipt.query.filter_by(id=receipt_id, company_id=current_user.company_id).first_or_404()
+    return render_template("sales/receipt_view.html", receipt=receipt)
+
+
+@bp.route("/receipts/<int:receipt_id>/print")
+@login_required
+def receipt_print(receipt_id):
+    receipt = Receipt.query.filter_by(id=receipt_id, company_id=current_user.company_id).first_or_404()
+    return render_printable(
+        "sales/receipt_print.html", receipt=receipt,
+        pdf_url=url_for("sales.receipt_pdf", receipt_id=receipt.id),
+        back_url=url_for("sales.receipt_view", receipt_id=receipt.id),
+    )
+
+
+@bp.route("/receipts/<int:receipt_id>/pdf")
+@login_required
+def receipt_pdf(receipt_id):
+    receipt = Receipt.query.filter_by(id=receipt_id, company_id=current_user.company_id).first_or_404()
+    return render_printable(
+        "sales/receipt_print.html", pdf=True, receipt=receipt,
+        pdf_filename=f"Receipt-{receipt.number}.pdf",
+    )
 
 
 # ---------------- Sales Return (Credit Note) ----------------

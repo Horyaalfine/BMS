@@ -1,4 +1,5 @@
 import re
+from decimal import Decimal, InvalidOperation
 from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_user, logout_user, login_required, current_user
 
@@ -36,6 +37,10 @@ def register():
     if request.method == "POST":
         company_name = request.form.get("company_name", "").strip()
         base_currency = request.form.get("base_currency", "USD").strip().upper()
+        try:
+            vat_rate = Decimal(request.form.get("vat_rate") or "0")
+        except InvalidOperation:
+            vat_rate = Decimal("0")
         admin_name = request.form.get("admin_name", "").strip()
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
@@ -63,6 +68,7 @@ def register():
             admin_name=admin_name,
             admin_email=email,
             admin_password=password,
+            vat_rate=vat_rate,
         )
         login_user(admin)
         flash("Company created. Let's set your opening balances.", "success")

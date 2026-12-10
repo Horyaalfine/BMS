@@ -10,7 +10,7 @@
   <thead><tr><th>No.</th><th>Date</th><th>Customer</th><th>Account</th><th class="text-end">Amount</th></tr></thead>
   <tbody>
   {% for r in rows %}
-    <tr><td>{{ r.number }}</td><td>{{ r.date }}</td><td>{{ r.customer.name }}</td><td>{{ r.deposit_account.name }}</td><td class="text-end">{{ "%.2f"|format(r.amount) }}</td></tr>
+    <tr><td><a href="{{ url_for('sales.receipt_view', receipt_id=r.id) }}">{{ r.number }}</a></td><td>{{ r.date }}</td><td>{{ r.customer.name }}</td><td>{{ r.deposit_account.name }}</td><td class="text-end">{{ "%.2f"|format(r.amount) }}</td></tr>
   {% else %}<tr><td colspan="5" class="text-secondary">No receipts yet.</td></tr>{% endfor %}
   </tbody>
 </table>

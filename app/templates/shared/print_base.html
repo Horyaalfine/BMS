@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>{% block title %}Document{% endblock %}</title>
+<style>
+  body { font-family: Helvetica, Arial, sans-serif; font-size: 12px; color: #222; margin: 28px; }
+  .doc-header { width: 100%; border-bottom: 2px solid #333; padding-bottom: 12px; margin-bottom: 18px; }
+  .doc-header table { width: 100%; border: none; }
+  .doc-header td { border: none; padding: 0; vertical-align: top; }
+  .company-name { font-size: 18px; font-weight: bold; }
+  .company-meta { font-size: 11px; color: #444; line-height: 1.5; }
+  .doc-title { font-size: 17px; font-weight: bold; text-align: right; }
+  .doc-meta { font-size: 11px; color: #444; text-align: right; line-height: 1.6; }
+  table.doc-table { width: 100%; border-collapse: collapse; margin-top: 14px; }
+  table.doc-table th, table.doc-table td { padding: 6px 8px; border-bottom: 1px solid #ddd; text-align: left; font-size: 11.5px; }
+  table.doc-table th { background: #f1f3f5; }
+  .text-end { text-align: right; }
+  .totals-table td, .totals-table th { border: none !important; padding: 3px 8px; }
+  .totals-table .label { text-align: right; }
+  .totals-table .grand { font-size: 13px; font-weight: bold; border-top: 2px solid #333 !important; }
+  .actions { margin-bottom: 18px; }
+  .actions a, .actions button {
+    display: inline-block; padding: 6px 14px; margin-right: 8px; border-radius: 4px;
+    border: 1px solid #ccc; background: #f8f9fa; color: #222; text-decoration: none; font-size: 13px; cursor: pointer;
+  }
+  .footer-note { margin-top: 28px; font-size: 10px; color: #999; }
+  @media print { .actions { display: none !important; } body { margin: 10mm; } }
+</style>
+</head>
+<body>
+  {% if not for_pdf %}
+  <div class="actions">
+    <button onclick="window.print()">🖨️ Print</button>
+    <a href="{{ pdf_url }}">⬇️ Download PDF</a>
+    {% if back_url %}<a href="{{ back_url }}">← Back</a>{% endif %}
+  </div>
+  {% endif %}
+
+  <div class="doc-header">
+    <table><tr>
+      <td style="width:60%;">
+        <div class="company-name">{{ company.name }}</div>
+        <div class="company-meta">
+          {% if company.address_line1 %}{{ company.address_line1 }}<br>{% endif %}
+          {% if company.address_line2 %}{{ company.address_line2 }}<br>{% endif %}
+          {% if company.address_line3 %}{{ company.address_line3 }}<br>{% endif %}
+          {% if company.country %}{{ company.country }}<br>{% endif %}
+          {% if company.phone %}Tel: {{ company.phone }}&nbsp;&nbsp;{% endif %}{% if company.email %}{{ company.email }}{% endif %}
+          {% if company.website %}<br>{{ company.website }}{% endif %}
+        </div>
+      </td>
+      <td style="width:40%;">
+        <div class="doc-title">{% block doc_title %}{% endblock %}</div>
+        <div class="doc-meta">{% block doc_meta %}{% endblock %}</div>
+      </td>
+    </tr></table>
+  </div>
+
+  {% block body %}{% endblock %}
+
+  <div class="footer-note">Generated {{ generated_at }}{% if current_user.is_authenticated %} by {{ current_user.name }}{% endif %}</div>
+</body>
+</html>

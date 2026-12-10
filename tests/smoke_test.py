@@ -403,3 +403,104 @@ assert "£" not in r.data.decode(), "Dashboard should not hardcode £ for a USD 
 print("37b. Dashboard shows $ (not hardcoded £) for a USD company OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3)")
+
+# 38. VAT rate (set at registration + editable in Company Profile), live line
+#     totals on the Sales Invoice, and printable/PDF export for Receipts and
+#     all statement-style reports (Customer Statement, Supplier Statement,
+#     Bank/Cash Book).
+r = get("/logout")
+r = post("/register", {
+    "company_name": "Fourth Co", "base_currency": "GBP",
+    "admin_name": "Fourth Admin", "email": "admin4@test.local", "password": "password123",
+    "vat_rate": "17.5",
+})
+with app.app_context():
+    from app.models.tenant import Company as _Company4
+    fourth = _Company4.query.filter_by(name="Fourth Co").first()
+    assert str(fourth.vat_rate) == "17.50", fourth.vat_rate
+    fourth_id = fourth.id
+print("38a. Company VAT rate set at registration OK")
+
+r = get("/setup/startup")
+r = post("/setup/startup", {})  # skip wizard
+
+r = post("/setup/profile", {
+    "name": "Fourth Co", "base_currency": "GBP", "vat_rate": "20",
+    "financial_year_start_month": "1",
+})
+with app.app_context():
+    fourth = _Company4.query.get(fourth_id)
+    assert str(fourth.vat_rate) == "20.00", fourth.vat_rate
+print("38b. Company VAT rate editable on Company Profile OK")
+
+post("/masters/items", {
+    "code": "ITM0001", "name": "Widget A", "unit": "pcs", "category": "Widgets",
+    "cost_price": "10.00", "sale_price": "25.00", "reorder_level": "5",
+})
+post("/masters/customers", {"code": "CUS0001", "name": "Acme Ltd", "phone": "0123456789"})
+post("/masters/suppliers", {"code": "SUP0001", "name": "Acme Supplies", "country": "UK", "default_currency": "GBP"})
+
+inv_form_html = get("/sales/invoices/new").data.decode()
+assert "Line Total" in inv_form_html, "Sales invoice form should show a Line Total column"
+assert 'value="20.00"' in inv_form_html or 'value="20"' in inv_form_html, \
+    "Sales invoice VAT field should default to the company's VAT rate"
+loc_ids4 = re.findall(r'<option value="(\d+)">(Main Warehouse|Retail Outlet)', inv_form_html)
+loc4_id = loc_ids4[0][0]
+item4_id = re.search(r'<option value="(\d+)" data-price="25.00">', inv_form_html).group(1)
+print("38c. Sales invoice form shows default company VAT + Line Total column OK")
+
+with app.app_context():
+    from app.models.masters import Customer as _Customer4, Supplier as _Supplier4
+    from app.models.coa import Account as _Account4
+    cust4_id = _Customer4.query.filter_by(code="CUS0001", company_id=fourth_id).first().id
+    sup4_id = _Supplier4.query.filter_by(code="SUP0001", company_id=fourth_id).first().id
+    bank4_id = _Account4.query.filter_by(company_id=fourth_id, control_type="bank").first().id
+
+r = post("/sales/invoices/new", {
+    "customer_id": str(cust4_id), "location_id": str(loc4_id), "is_credit": "on",
+    "item_id": [str(item4_id)], "qty": ["2"], "unit_price": ["25.00"], "vat_rate": ["20"],
+})
+with app.app_context():
+    from app.models.sales import SalesInvoice as _SalesInvoice4, Receipt as _Receipt4
+    inv4 = _SalesInvoice4.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice4.id.desc()).first()
+    assert str(inv4.subtotal) == "50.00" and str(inv4.vat_amount) == "10.00" and str(inv4.total) == "60.00", \
+        (inv4.subtotal, inv4.vat_amount, inv4.total)
+    inv4_id = inv4.id
+
+r = get(f"/sales/invoices/{inv4_id}")
+assert b"Line Total" in r.data and b"Grand Total" in r.data and b"Code" in r.data
+print("38d. Sales invoice totals correct; view page shows Code + Line Total + Grand Total OK")
+
+r = post("/sales/receipts/new", {
+    "customer_id": str(cust4_id), "deposit_account_id": str(bank4_id), "date": "2026-12-02",
+    "amount": "60.00", "narration": "Settlement",
+})
+with app.app_context():
+    rcpt4 = _Receipt4.query.filter_by(company_id=fourth_id).order_by(_Receipt4.id.desc()).first()
+    rcpt4_id = rcpt4.id
+
+r = get(f"/sales/receipts/{rcpt4_id}")
+assert r.status_code == 200
+r = get(f"/sales/receipts/{rcpt4_id}/print")
+assert b"RECEIPT" in r.data and b"Download PDF" in r.data
+r = client.get(f"/sales/receipts/{rcpt4_id}/pdf", follow_redirects=True)
+assert r.status_code == 200 and r.mimetype == "application/pdf" and r.data[:4] == b"%PDF"
+print("38e. Receipt view + printable page + PDF export OK")
+
+r = get(f"/reports/customer-statement/print?customer_id={cust4_id}")
+assert r.status_code == 200 and b"STATEMENT" in r.data.upper()
+r = client.get(f"/reports/customer-statement/pdf?customer_id={cust4_id}", follow_redirects=True)
+assert r.status_code == 200 and r.data[:4] == b"%PDF"
+
+r = get(f"/reports/supplier-statement/print?supplier_id={sup4_id}")
+assert r.status_code == 200 and b"STATEMENT" in r.data.upper()
+r = client.get(f"/reports/supplier-statement/pdf?supplier_id={sup4_id}", follow_redirects=True)
+assert r.status_code == 200 and r.data[:4] == b"%PDF"
+
+r = get(f"/reports/cash-bank/print?account_id={bank4_id}")
+assert r.status_code == 200 and b"BANK" in r.data.upper()
+r = client.get(f"/reports/cash-bank/pdf?account_id={bank4_id}", follow_redirects=True)
+assert r.status_code == 200 and r.data[:4] == b"%PDF"
+print("38f. Customer / Supplier statement and Bank-Cash Book printable + PDF export all OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")

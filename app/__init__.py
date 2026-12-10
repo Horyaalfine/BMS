@@ -47,9 +47,12 @@ def create_app(config_class=Config):
     def inject_globals():
         from flask_login import current_user
         company = None
+        default_vat = 0
         if current_user.is_authenticated:
             company = current_user.company
-        return {"current_company": company}
+            if company and company.vat_rate is not None:
+                default_vat = company.vat_rate
+        return {"current_company": company, "default_vat": default_vat}
 
     @app.cli.command("seed-demo")
     def seed_demo():

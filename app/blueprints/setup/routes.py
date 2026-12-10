@@ -397,6 +397,7 @@ def profile():
         company.email = request.form.get("email")
         company.website = request.form.get("website")
         company.financial_year_start_month = int(request.form.get("financial_year_start_month") or 1)
+        company.vat_rate = _dec(request.form.get("vat_rate"), "0")
         db.session.commit()
         flash("Company profile updated.", "success")
         return redirect(url_for("setup.profile"))

@@ -19,6 +19,11 @@
             <option value="CNY">CNY — Chinese Yuan</option>
           </select>
         </div>
+        <div class="mb-3">
+          <label class="form-label">VAT / Sales Tax rate (%)</label>
+          <input type="number" step="0.01" min="0" max="100" name="vat_rate" class="form-control" value="0" placeholder="e.g. 20">
+          <div class="form-text">Used to pre-fill the VAT% on new invoices — you can change it any time in Company Profile, and override it on individual lines.</div>
+        </div>
         <hr>
         <div class="mb-3">
           <label class="form-label">Your name</label>

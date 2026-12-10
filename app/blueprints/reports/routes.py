@@ -1,13 +1,15 @@
 import io
 from decimal import Decimal
 
-from flask import Blueprint, render_template, request, send_file
+from flask import Blueprint, render_template, request, send_file, url_for
+
 from flask_login import login_required, current_user
 
 from app.models.coa import Account, DEBIT_NATURE, ASSET, LIABILITY, EQUITY, INCOME, EXPENSE, CONTROL_BANK, CONTROL_CASH
 from app.models.masters import Customer, Supplier
 from app.models.gl import JournalLine, JournalEntry, DR, CR
 from app.services.gl_service import account_balance, partner_balance
+from app.utils import render_printable
 
 bp = Blueprint("reports", __name__)
 
@@ -149,6 +151,51 @@ def customer_statement():
     )
 
 
+def _customer_statement_data(customer_id):
+    selected = Customer.query.filter_by(id=customer_id, company_id=current_user.company_id).first_or_404()
+    lines = []
+    balance = Decimal("0")
+    q = (
+        JournalLine.query.join(JournalEntry)
+        .filter(
+            JournalEntry.company_id == current_user.company_id,
+            JournalLine.partner_type == "customer",
+            JournalLine.partner_id == customer_id,
+        )
+        .order_by(JournalEntry.date, JournalEntry.id)
+    )
+    for l in q.all():
+        delta = l.base_amount if l.side == DR else -l.base_amount
+        balance += delta
+        lines.append({"entry": l.entry, "line": l, "balance": balance})
+    return selected, lines, balance
+
+
+@bp.route("/customer-statement/print")
+@login_required
+def customer_statement_print():
+    customer_id = request.args.get("customer_id", type=int)
+    selected, lines, balance = _customer_statement_data(customer_id)
+    return render_printable(
+        "reports/statement_print.html", doc_label="Customer Statement", party=selected, lines=lines, balance=balance,
+        balance_label="Closing balance",
+        pdf_url=url_for("reports.customer_statement_pdf", customer_id=customer_id),
+        back_url=url_for("reports.customer_statement", customer_id=customer_id),
+    )
+
+
+@bp.route("/customer-statement/pdf")
+@login_required
+def customer_statement_pdf():
+    customer_id = request.args.get("customer_id", type=int)
+    selected, lines, balance = _customer_statement_data(customer_id)
+    return render_printable(
+        "reports/statement_print.html", pdf=True, doc_label="Customer Statement", party=selected, lines=lines,
+        balance=balance, balance_label="Closing balance",
+        pdf_filename=f"Customer-Statement-{selected.code}.pdf",
+    )
+
+
 @bp.route("/supplier-statement")
 @login_required
 def supplier_statement():
@@ -177,6 +224,51 @@ def supplier_statement():
     )
 
 
+def _supplier_statement_data(supplier_id):
+    selected = Supplier.query.filter_by(id=supplier_id, company_id=current_user.company_id).first_or_404()
+    lines = []
+    balance = Decimal("0")
+    q = (
+        JournalLine.query.join(JournalEntry)
+        .filter(
+            JournalEntry.company_id == current_user.company_id,
+            JournalLine.partner_type == "supplier",
+            JournalLine.partner_id == supplier_id,
+        )
+        .order_by(JournalEntry.date, JournalEntry.id)
+    )
+    for l in q.all():
+        delta = l.base_amount if l.side == CR else -l.base_amount
+        balance += delta
+        lines.append({"entry": l.entry, "line": l, "balance": balance})
+    return selected, lines, balance
+
+
+@bp.route("/supplier-statement/print")
+@login_required
+def supplier_statement_print():
+    supplier_id = request.args.get("supplier_id", type=int)
+    selected, lines, balance = _supplier_statement_data(supplier_id)
+    return render_printable(
+        "reports/statement_print.html", doc_label="Supplier Statement", party=selected, lines=lines, balance=balance,
+        balance_label="Closing balance (we owe)",
+        pdf_url=url_for("reports.supplier_statement_pdf", supplier_id=supplier_id),
+        back_url=url_for("reports.supplier_statement", supplier_id=supplier_id),
+    )
+
+
+@bp.route("/supplier-statement/pdf")
+@login_required
+def supplier_statement_pdf():
+    supplier_id = request.args.get("supplier_id", type=int)
+    selected, lines, balance = _supplier_statement_data(supplier_id)
+    return render_printable(
+        "reports/statement_print.html", pdf=True, doc_label="Supplier Statement", party=selected, lines=lines,
+        balance=balance, balance_label="Closing balance (we owe)",
+        pdf_filename=f"Supplier-Statement-{selected.code}.pdf",
+    )
+
+
 @bp.route("/cash-bank")
 @login_required
 def cash_bank():
@@ -200,3 +292,44 @@ def cash_bank():
             balance += delta
             lines.append({"entry": l.entry, "line": l, "balance": balance})
     return render_template("reports/cash_bank.html", accounts=accounts, lines=lines, selected=selected, balance=balance)
+
+
+def _cash_bank_data(account_id):
+    selected = Account.query.filter_by(id=account_id, company_id=current_user.company_id).first_or_404()
+    lines = []
+    balance = Decimal("0")
+    q = (
+        JournalLine.query.join(JournalEntry)
+        .filter(JournalEntry.company_id == current_user.company_id, JournalLine.account_id == account_id)
+        .order_by(JournalEntry.date, JournalEntry.id)
+    )
+    for l in q.all():
+        delta = l.base_amount if l.side == DR else -l.base_amount
+        balance += delta
+        lines.append({"entry": l.entry, "line": l, "balance": balance})
+    return selected, lines, balance
+
+
+@bp.route("/cash-bank/print")
+@login_required
+def cash_bank_print():
+    account_id = request.args.get("account_id", type=int)
+    selected, lines, balance = _cash_bank_data(account_id)
+    return render_printable(
+        "reports/statement_print.html", doc_label="Bank / Cash Book", party=selected, lines=lines, balance=balance,
+        balance_label="Closing balance",
+        pdf_url=url_for("reports.cash_bank_pdf", account_id=account_id),
+        back_url=url_for("reports.cash_bank", account_id=account_id),
+    )
+
+
+@bp.route("/cash-bank/pdf")
+@login_required
+def cash_bank_pdf():
+    account_id = request.args.get("account_id", type=int)
+    selected, lines, balance = _cash_bank_data(account_id)
+    return render_printable(
+        "reports/statement_print.html", pdf=True, doc_label="Bank / Cash Book", party=selected, lines=lines,
+        balance=balance, balance_label="Closing balance",
+        pdf_filename=f"Bank-Cash-Book-{selected.code}.pdf",
+    )

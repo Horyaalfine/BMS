@@ -25,6 +25,9 @@ class Company(db.Model):
     website = db.Column(db.String(150))
     # Financial year start month: 1 = January ... 12 = December
     financial_year_start_month = db.Column(db.Integer, nullable=False, default=1)
+    # Default VAT/sales-tax rate (%), set at registration and editable later.
+    # Pre-fills the VAT% field on new transaction lines across the system.
+    vat_rate = db.Column(db.Numeric(5, 2), nullable=False, default=0)
     is_setup_complete = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 

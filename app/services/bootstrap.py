@@ -4,8 +4,8 @@ from app.models.coa import Account, default_chart_of_accounts
 from app.models.masters import Currency, StockLocation
 
 
-def create_company(name, slug, base_currency, admin_name, admin_email, admin_password):
-    company = Company(name=name, slug=slug, base_currency=base_currency)
+def create_company(name, slug, base_currency, admin_name, admin_email, admin_password, vat_rate=0):
+    company = Company(name=name, slug=slug, base_currency=base_currency, vat_rate=vat_rate)
     db.session.add(company)
     db.session.flush()
 

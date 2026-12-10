@@ -33,7 +33,7 @@
   </div>
 
   <table class="table table-sm" id="lines">
-    <thead><tr><th>Item</th><th style="width:110px">Qty</th><th style="width:130px">Unit Price</th><th style="width:100px">VAT %</th><th></th></tr></thead>
+    <thead><tr><th>Item code / name</th><th style="width:110px">Qty</th><th style="width:130px">Unit Price</th><th style="width:100px">VAT %</th><th style="width:140px" class="text-end">Line Total</th><th></th></tr></thead>
     <tbody>
       <tr>
         <td>
@@ -41,12 +41,18 @@
             {% for i in items %}<option value="{{ i.id }}" data-price="{{ i.sale_price }}">{{ i.code }} — {{ i.name }}</option>{% endfor %}
           </select>
         </td>
-        <td><input type="number" step="0.001" name="qty" class="form-control form-control-sm" value="1" required></td>
-        <td><input type="number" step="0.01" name="unit_price" class="form-control form-control-sm" required></td>
-        <td><input type="number" step="0.01" name="vat_rate" class="form-control form-control-sm" value="0"></td>
-        <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()">×</button></td>
+        <td><input type="number" step="0.001" name="qty" class="form-control form-control-sm line-input" value="1" required></td>
+        <td><input type="number" step="0.01" name="unit_price" class="form-control form-control-sm line-input" required></td>
+        <td><input type="number" step="0.01" name="vat_rate" class="form-control form-control-sm line-input" value="{{ default_vat }}"></td>
+        <td class="text-end line-total fw-semibold">0.00</td>
+        <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove(); recalc();">×</button></td>
       </tr>
     </tbody>
+    <tfoot>
+      <tr><th colspan="4" class="text-end">Subtotal</th><th class="text-end" id="ftSubtotal">0.00</th><th></th></tr>
+      <tr><th colspan="4" class="text-end">VAT</th><th class="text-end" id="ftVat">0.00</th><th></th></tr>
+      <tr><th colspan="4" class="text-end fs-6">Grand Total</th><th class="text-end fs-6" id="ftTotal">0.00</th><th></th></tr>
+    </tfoot>
   </table>
   <button type="button" class="btn btn-sm btn-outline-secondary mb-3" onclick="addLine()">+ Add line</button>
 
@@ -60,17 +66,39 @@
 </form>
 
 <script>
+const DEFAULT_VAT = "{{ default_vat }}";
 function addLine() {
   const tbody = document.querySelector('#lines tbody');
   const row = tbody.rows[0].cloneNode(true);
-  row.querySelectorAll('input').forEach(i => { if (i.name !== 'qty') i.value = i.name === 'vat_rate' ? '0' : ''; else i.value = '1'; });
+  row.querySelectorAll('input').forEach(i => { if (i.name !== 'qty') i.value = i.name === 'vat_rate' ? DEFAULT_VAT : ''; else i.value = '1'; });
+  row.querySelector('.line-total').textContent = '0.00';
   tbody.appendChild(row);
+  recalc();
+}
+function recalc() {
+  let subtotal = 0, vatTotal = 0;
+  document.querySelectorAll('#lines tbody tr').forEach(row => {
+    const qty = parseFloat(row.querySelector('[name=qty]').value) || 0;
+    const price = parseFloat(row.querySelector('[name=unit_price]').value) || 0;
+    const vatRate = parseFloat(row.querySelector('[name=vat_rate]').value) || 0;
+    const lineTotal = qty * price;
+    const lineVat = lineTotal * vatRate / 100;
+    row.querySelector('.line-total').textContent = lineTotal.toFixed(2);
+    subtotal += lineTotal;
+    vatTotal += lineVat;
+  });
+  document.getElementById('ftSubtotal').textContent = subtotal.toFixed(2);
+  document.getElementById('ftVat').textContent = vatTotal.toFixed(2);
+  document.getElementById('ftTotal').textContent = (subtotal + vatTotal).toFixed(2);
 }
 document.getElementById('lines').addEventListener('change', function(e){
   if (e.target.name === 'item_id') {
     const price = e.target.selectedOptions[0].dataset.price || 0;
     e.target.closest('tr').querySelector('[name=unit_price]').value = price;
   }
+  recalc();
 });
+document.getElementById('lines').addEventListener('input', recalc);
+recalc();
 </script>
 {% endblock %}

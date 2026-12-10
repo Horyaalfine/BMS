@@ -42,3 +42,30 @@ def require_role(*roles):
         abort(401)
     if current_user.role not in roles and not current_user.is_admin:
         abort(403)
+
+
+def render_printable(template_name, pdf=False, **context):
+    """Render a document/statement that extends shared/print_base.html,
+    either as a normal HTML page (for the browser's own Print dialog) or
+    as a PDF file download, from the exact same template and data — so
+    what you print and what you download always match.
+    """
+    from datetime import datetime
+    from flask import render_template, send_file
+    from io import BytesIO
+    from app.services.pdf_service import html_to_pdf_bytes
+
+    context.setdefault("company", current_user.company)
+    context["for_pdf"] = pdf
+    context.setdefault("generated_at", datetime.utcnow().strftime("%d %b %Y %H:%M UTC"))
+
+    html = render_template(template_name, **context)
+    if not pdf:
+        return html
+
+    pdf_bytes, had_errors = html_to_pdf_bytes(html)
+    filename = context.pop("pdf_filename", "document.pdf")
+    return send_file(
+        BytesIO(pdf_bytes), mimetype="application/pdf",
+        as_attachment=False, download_name=filename,
+    )

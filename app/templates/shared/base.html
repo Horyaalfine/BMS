@@ -18,6 +18,12 @@
     .metric-card { border:none; border-radius:.75rem; box-shadow:0 1px 3px rgba(0,0,0,.06); transition:box-shadow .15s ease, transform .15s ease; }
     .metric-card:hover { box-shadow:0 6px 16px rgba(0,0,0,.09); transform:translateY(-1px); }
     .metric-icon { width:2.25rem; height:2.25rem; border-radius:.6rem; display:flex; align-items:center; justify-content:center; font-size:1.1rem; }
+    @media print {
+      .sidebar, .no-print, .btn, nav, form select, .navbar { display: none !important; }
+      .wrap { display: block !important; }
+      .content { padding: 0 !important; }
+      body { background: #fff !important; }
+    }
   </style>
 </head>
 <body>

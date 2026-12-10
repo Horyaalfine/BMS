@@ -1,0 +1,30 @@
+{% extends "shared/print_base.html" %}
+{% block title %}{{ doc_label }} — {{ party.name }}{% endblock %}
+{% block doc_title %}{{ doc_label|upper }}{% endblock %}
+{% block doc_meta %}
+  {{ party.code }} — {{ party.name }}<br>
+  As of {{ generated_at.split(" ")[0] if " " in generated_at else generated_at }}
+{% endblock %}
+{% block body %}
+<table class="doc-table">
+  <thead>
+    <tr><th>Date</th><th>Ref</th><th>Memo</th><th class="text-end">Debit</th><th class="text-end">Credit</th><th class="text-end">Balance</th></tr>
+  </thead>
+  <tbody>
+  {% for row in lines %}
+    <tr>
+      <td>{{ row.entry.date }}</td><td>{{ row.entry.number }}</td><td>{{ row.line.memo or row.entry.narration or "" }}</td>
+      <td class="text-end">{{ "%.2f"|format(row.line.base_amount) if row.line.side=="dr" else "" }}</td>
+      <td class="text-end">{{ "%.2f"|format(row.line.base_amount) if row.line.side=="cr" else "" }}</td>
+      <td class="text-end">{{ "%.2f"|format(row.balance) }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6">No activity.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<table class="totals-table" style="margin-top:16px; width:320px; margin-left:auto;">
+  <tr><td class="label grand">{{ balance_label }}</td><td class="text-end grand">{{ "%.2f"|format(balance) }}</td></tr>
+</table>
+{% endblock %}
