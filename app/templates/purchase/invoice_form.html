@@ -64,18 +64,24 @@
     <tfoot>
       <tr><th colspan="4" class="text-end">Subtotal</th><th class="text-end" id="ftSubtotal">0.00</th><th></th></tr>
       <tr><th colspan="4" class="text-end">VAT</th><th class="text-end" id="ftVat">0.00</th><th></th></tr>
-      <tr><th colspan="4" class="text-end">+ Transport / Other charges</th><th class="text-end" id="ftCharges">0.00</th><th></th></tr>
+      {% if invoice and (invoice.transport_amount or invoice.other_charges) %}
+      <tr><th colspan="4" class="text-end">+ Transport / Other charges (already on this invoice)</th><th class="text-end">{{ "%.2f"|format((invoice.transport_amount or 0) + (invoice.other_charges or 0)) }}</th><th></th></tr>
+      {% endif %}
       <tr><th colspan="4" class="text-end fs-6">Grand Total</th><th class="text-end fs-6" id="ftTotal">0.00</th><th></th></tr>
     </tfoot>
   </table>
   <button type="button" class="btn btn-sm btn-outline-secondary mb-3" onclick="addLine()">+ Add line</button>
 
-  <div class="row g-3 mb-3">
-    <div class="col-md-3"><label class="form-label">Transport / Freight</label><input type="number" step="0.01" name="transport_amount" id="transport_amount" class="form-control line-input" value="{{ invoice.transport_amount if invoice else 0 }}"></div>
-    <div class="col-md-3"><label class="form-label">Other charges</label><input type="number" step="0.01" name="other_charges" id="other_charges" class="form-control line-input" value="{{ invoice.other_charges if invoice else 0 }}"></div>
-    <div class="col-md-6"><label class="form-label">Narration</label><input name="narration" class="form-control" value="{{ invoice.narration or '' if invoice else '' }}"></div>
-  </div>
-  <p class="text-secondary small">Transport and other charges are apportioned across lines to arrive at a landed unit cost, and added to the amount payable to the supplier.</p>
+  {% if invoice and (invoice.transport_amount or invoice.other_charges) %}
+  <p class="text-secondary small">
+    This invoice already carries a landed-cost allocation entered directly on it
+    (Transport/Freight {{ "%.2f"|format(invoice.transport_amount or 0) }}, Other charges
+    {{ "%.2f"|format(invoice.other_charges or 0) }}) — editing it keeps that allocation as-is.
+    Add any further transport or other charges via a Landed Cost Voucher instead.
+  </p>
+  {% else %}
+  <p class="text-secondary small">Add transport, freight or other landed charges afterwards via a Landed Cost Voucher — they're apportioned across the stock received here without needing to edit this invoice.</p>
+  {% endif %}
 
   <button class="btn btn-primary">{{ "Save changes" if invoice else "Post purchase invoice" }}</button>
   <a href="{{ url_for('purchase.invoice_view', invoice_id=invoice.id) if invoice else url_for('purchase.invoice_list') }}" class="btn btn-link">Cancel</a>
@@ -230,6 +236,7 @@ document.getElementById('niSave').addEventListener('click', function () {
 
 <script>
 const DEFAULT_VAT = "{{ default_vat }}";
+const PRESERVED_CHARGES = {{ ((invoice.transport_amount or 0) + (invoice.other_charges or 0)) if invoice else 0 }};
 function addLine() {
   const tbody = document.querySelector('#lines tbody');
   const row = tbody.rows[0].cloneNode(true);
@@ -250,11 +257,9 @@ function recalc() {
     subtotal += lineTotal;
     vatTotal += lineVat;
   });
-  const charges = (parseFloat(document.getElementById('transport_amount').value) || 0) + (parseFloat(document.getElementById('other_charges').value) || 0);
   document.getElementById('ftSubtotal').textContent = subtotal.toFixed(2);
   document.getElementById('ftVat').textContent = vatTotal.toFixed(2);
-  document.getElementById('ftCharges').textContent = charges.toFixed(2);
-  document.getElementById('ftTotal').textContent = (subtotal + vatTotal + charges).toFixed(2);
+  document.getElementById('ftTotal').textContent = (subtotal + vatTotal + PRESERVED_CHARGES).toFixed(2);
 }
 document.getElementById('lines').addEventListener('change', function(e){
   if (e.target.name === 'item_id') {
@@ -267,8 +272,6 @@ document.getElementById('lines').addEventListener('change', function(e){
   recalc();
 });
 document.getElementById('lines').addEventListener('input', recalc);
-document.getElementById('transport_amount').addEventListener('input', recalc);
-document.getElementById('other_charges').addEventListener('input', recalc);
 recalc();
 </script>
 {% endblock %}

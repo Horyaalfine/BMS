@@ -32,9 +32,8 @@
         {% for l in locations %}<option value="{{ l.id }}">{{ l.name }}</option>{% endfor %}
       </select>
     </div>
-    <div class="col-md-4"><label class="form-label">Transport (if any)</label><input type="number" step="0.01" name="transport_amount" class="form-control" value="0"></div>
-    <div class="col-md-4"><label class="form-label">Other charges (if any)</label><input type="number" step="0.01" name="other_charges" class="form-control" value="0"></div>
   </div>
+  <p class="text-secondary small">Add any transport, freight or other landed charges afterwards via a Landed Cost Voucher.</p>
   <button class="btn btn-success">Convert to Purchase Invoice</button>
 </form>
 {% elif po.purchase_invoice_id %}

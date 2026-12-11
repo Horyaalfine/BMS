@@ -67,8 +67,12 @@ def invoice_new():
         location_id = int(request.form["location_id"])
         currency_code = request.form.get("currency_code") or current_user.company.base_currency
         fx_rate = Decimal(request.form.get("fx_rate") or 1)
-        transport_amount = Decimal(request.form.get("transport_amount") or 0)
-        other_charges = Decimal(request.form.get("other_charges") or 0)
+        # Transport/Freight and Other charges are no longer entered on the
+        # Purchase Invoice itself — they're added afterwards via the
+        # Landed Cost Voucher, which apportions them across stock and
+        # adjusts item cost without having to edit/reverse the invoice.
+        transport_amount = Decimal("0")
+        other_charges = Decimal("0")
 
         item_ids = request.form.getlist("item_id")
         qtys = request.form.getlist("qty")
@@ -90,7 +94,6 @@ def invoice_new():
             fx_rate=fx_rate,
             transport_amount=transport_amount,
             other_charges=other_charges,
-            narration=request.form.get("narration"),
             created_by=current_user.id,
         )
         db.session.add(invoice)
@@ -188,8 +191,13 @@ def invoice_edit(invoice_id):
         location_id = int(request.form["location_id"])
         currency_code = request.form.get("currency_code") or current_user.company.base_currency
         fx_rate = Decimal(request.form.get("fx_rate") or 1)
-        transport_amount = Decimal(request.form.get("transport_amount") or 0)
-        other_charges = Decimal(request.form.get("other_charges") or 0)
+        # Transport/Freight and Other charges are no longer edited here —
+        # preserve whatever the invoice already carries (0 for anything
+        # created after this change; a pre-existing value for an older
+        # invoice that had them entered directly) so editing other fields
+        # doesn't silently wipe out a historical landed-cost allocation.
+        transport_amount = invoice.transport_amount or Decimal("0")
+        other_charges = invoice.other_charges or Decimal("0")
 
         item_ids = request.form.getlist("item_id")
         qtys = request.form.getlist("qty")
@@ -215,7 +223,7 @@ def invoice_edit(invoice_id):
         invoice.fx_rate = fx_rate
         invoice.transport_amount = transport_amount
         invoice.other_charges = other_charges
-        invoice.narration = request.form.get("narration")
+        # narration is no longer editable on this form — preserved as-is
 
         line_data = []
         subtotal = Decimal("0")
@@ -566,8 +574,10 @@ def order_to_invoice(order_id):
         return redirect(url_for("purchase.order_view", order_id=po.id))
 
     location_id = int(request.form["location_id"])
-    transport_amount = Decimal(request.form.get("transport_amount") or 0)
-    other_charges = Decimal(request.form.get("other_charges") or 0)
+    # Transport/Freight and Other charges are entered later via the Landed
+    # Cost Voucher, not at conversion time.
+    transport_amount = Decimal("0")
+    other_charges = Decimal("0")
 
     invoice = PurchaseInvoice(
         company_id=current_user.company_id,

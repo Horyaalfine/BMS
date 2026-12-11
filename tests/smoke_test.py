@@ -718,7 +718,7 @@ print("45a. Purchase Invoice view page shows Edit/Delete when nothing is posted 
 
 post(f"/purchase/invoices/{pinv5_id}/edit", {
     "supplier_id": str(sup5b_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
-    "transport_amount": "25", "other_charges": "0", "supplier_ref": "edited-ref",
+    "supplier_ref": "edited-ref",
     "item_id": [str(item5_id)], "qty": ["70"], "unit_cost": ["10"], "vat_rate": ["20"],
 })
 with app.app_context():
@@ -728,7 +728,9 @@ with app.app_context():
     stock5 = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))
     assert stock5[0] == _D("70.000"), stock5
     assert _gl5.partner_balance(fourth_id, "supplier", sup5a_id) == sup5a_bal0
-    assert _gl5.partner_balance(fourth_id, "supplier", sup5b_id) == _D("-865.00"), \
+    # 70 * 10 = 700 subtotal + 20% VAT = 840 — no transport/other charges are
+    # entered on this form any more (they go via a Landed Cost Voucher).
+    assert _gl5.partner_balance(fourth_id, "supplier", sup5b_id) == _D("-840.00"), \
         _gl5.partner_balance(fourth_id, "supplier", sup5b_id)
 print("45b. Purchase Invoice edit re-posts GL + stock correctly (old postings fully reversed) OK")
 
@@ -1009,5 +1011,29 @@ assert b"Choose which bank" in r.data
 with app.app_context():
     assert _Shareholder48.query.filter_by(company_id=fourth_id, name="No Bank Chosen").first() is None
 print("48i. Shareholder/Depositor amount without a paid-into account is rejected OK")
+
+# 49. Purchase Invoice no longer collects Transport/Freight, Other charges
+#     or Narration directly — those are entered later via a Landed Cost
+#     Voucher instead, so the form and the "convert PO to invoice" flow no
+#     longer show those inputs, and posting them has no effect.
+pinv_new_html3 = get("/purchase/invoices/new").data.decode()
+assert 'name="transport_amount"' not in pinv_new_html3
+assert 'name="other_charges"' not in pinv_new_html3
+assert 'name="narration"' not in pinv_new_html3
+assert "Landed Cost Voucher" in pinv_new_html3
+print("49a. Purchase Invoice form no longer shows Transport/Other charges/Narration fields OK")
+
+r = post("/purchase/invoices/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "transport_amount": "999", "other_charges": "999", "narration": "should be ignored",
+    "item_id": [str(item5_id)], "qty": ["2"], "unit_cost": ["10"], "vat_rate": ["20"],
+})
+assert b"posted" in r.data
+with app.app_context():
+    pinv49 = _PurchaseInvoice5.query.filter_by(company_id=fourth_id).order_by(_PurchaseInvoice5.id.desc()).first()
+    assert pinv49.transport_amount == 0 and pinv49.other_charges == 0
+    # 2 * 10 = 20 subtotal + 20% VAT = 24, no transport/other charges folded in.
+    assert pinv49.total == _D("24.00"), pinv49.total
+print("49b. Posting transport_amount/other_charges/narration to the form has no effect OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")
