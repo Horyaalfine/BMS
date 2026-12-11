@@ -1,10 +1,25 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify
 from flask_login import login_required, current_user
 
+from datetime import date
+from decimal import Decimal, InvalidOperation
+
 from app.extensions import db
+from app.models.coa import Account, CONTROL_BANK, CONTROL_CASH, CONTROL_DEPOSITOR, CONTROL_SHAREHOLDER
 from app.models.masters import Item, Customer, Supplier, Depositor, Shareholder, StockLocation
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES, ROLE_WAREHOUSE
+from app.services import gl_service
+from app.services.gl_service import partner_balance
 from app.utils import require_role
+
+
+def _bank_cash_accounts():
+    return (
+        Account.query.filter(
+            Account.company_id == current_user.company_id,
+            Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
+        ).order_by(Account.code).all()
+    )
 
 bp = Blueprint("masters", __name__)
 
@@ -12,6 +27,39 @@ bp = Blueprint("masters", __name__)
 def _next_code(model, company_id, prefix, width=4):
     count = model.query.filter_by(company_id=company_id).count()
     return f"{prefix}{count + 1:0{width}d}"
+
+
+def _dec(value, default="0"):
+    try:
+        return Decimal(str(value).strip()) if value not in (None, "") else Decimal(default)
+    except InvalidOperation:
+        return Decimal(default)
+
+
+def _post_capital(control_type, partner_type, partner, amount, paid_into_account_id, memo):
+    """Post a capital contribution (shareholder) or funds-in (depositor)
+    against the relevant control account, tagged to that partner — the
+    same sub-ledger pattern used for customer/supplier balances — balanced
+    by a debit to the bank/cash account the money was paid into. Used
+    whenever a shareholder/depositor is created with a non-zero amount,
+    whether at initial company setup or later (e.g. from the Chart of
+    Accounts "Add Child" flow)."""
+    if amount == 0:
+        return None
+    ctrl = Account.query.filter_by(company_id=partner.company_id, control_type=control_type).first()
+    paid_into = Account.query.filter_by(id=paid_into_account_id, company_id=partner.company_id).first()
+    if not ctrl or not paid_into:
+        return None
+    return gl_service.post_journal(
+        company_id=partner.company_id,
+        date=date.today(),
+        source_type=f"{partner_type}_capital",
+        lines=[
+            gl_service.dr(paid_into.id, amount, memo=memo),
+            gl_service.cr(ctrl.id, amount, partner_type=partner_type, partner_id=partner.id, memo=memo),
+        ],
+        narration=memo,
+    )
 
 
 # ---------- Items ----------
@@ -262,32 +310,65 @@ def supplier_quick_add():
 @bp.route("/depositors", methods=["GET", "POST"])
 @login_required
 def depositors():
+    bank_accounts = _bank_cash_accounts()
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_ACCOUNTS)
         code = request.form.get("code") or _next_code(Depositor, current_user.company_id, "DEP")
+        amount = _dec(request.form.get("amount"))
+        paid_into_account_id = request.form.get("paid_into_account_id", type=int)
+        if amount > 0 and not paid_into_account_id:
+            flash("Choose which bank/cash account the deposit was paid into.", "danger")
+            rows = Depositor.query.filter_by(company_id=current_user.company_id).order_by(Depositor.code).all()
+            return render_template(
+                "masters/depositors.html", rows=rows, bank_accounts=bank_accounts,
+                next_code=_next_code(Depositor, current_user.company_id, "DEP"),
+                balances={r.id: partner_balance(current_user.company_id, "depositor", r.id) for r in rows},
+            )
         d = Depositor(
             company_id=current_user.company_id,
             code=code,
             name=request.form.get("name", "").strip(),
             phone=request.form.get("phone"),
             notes=request.form.get("notes"),
+            opening_balance=amount,
+            opening_balance_side="cr",
         )
         db.session.add(d)
+        db.session.flush()
+        _post_capital(
+            CONTROL_DEPOSITOR, "depositor", d, amount, paid_into_account_id,
+            memo=f"Deposit received: {d.name}",
+        )
         db.session.commit()
         flash("Depositor saved.", "success")
         return redirect(url_for("masters.depositors"))
 
     rows = Depositor.query.filter_by(company_id=current_user.company_id).order_by(Depositor.code).all()
-    return render_template("masters/depositors.html", rows=rows, next_code=_next_code(Depositor, current_user.company_id, "DEP"))
+    return render_template(
+        "masters/depositors.html", rows=rows, bank_accounts=bank_accounts,
+        next_code=_next_code(Depositor, current_user.company_id, "DEP"),
+        balances={r.id: partner_balance(current_user.company_id, "depositor", r.id) for r in rows},
+    )
 
 
 # ---------- Shareholders ----------
 @bp.route("/shareholders", methods=["GET", "POST"])
 @login_required
 def shareholders():
+    bank_accounts = _bank_cash_accounts()
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_ACCOUNTS)
         code = request.form.get("code") or _next_code(Shareholder, current_user.company_id, "SH")
+        amount = _dec(request.form.get("amount"))
+        paid_into_account_id = request.form.get("paid_into_account_id", type=int)
+        if amount > 0 and not paid_into_account_id:
+            flash("Choose which bank/cash account the capital was paid into.", "danger")
+            rows = Shareholder.query.filter_by(company_id=current_user.company_id).order_by(Shareholder.code).all()
+            return render_template(
+                "masters/shareholders.html", rows=rows, bank_accounts=bank_accounts,
+                next_code=_next_code(Shareholder, current_user.company_id, "SH"),
+                balances={r.id: partner_balance(current_user.company_id, "shareholder", r.id) for r in rows},
+            )
         sh = Shareholder(
             company_id=current_user.company_id,
             code=code,
@@ -296,14 +377,25 @@ def shareholders():
             email=request.form.get("email"),
             shares_percent=request.form.get("shares_percent") or None,
             notes=request.form.get("notes"),
+            opening_balance=amount,
+            opening_balance_side="cr",
         )
         db.session.add(sh)
+        db.session.flush()
+        _post_capital(
+            CONTROL_SHAREHOLDER, "shareholder", sh, amount, paid_into_account_id,
+            memo=f"Capital invested: {sh.name}",
+        )
         db.session.commit()
         flash("Shareholder saved.", "success")
         return redirect(url_for("masters.shareholders"))
 
     rows = Shareholder.query.filter_by(company_id=current_user.company_id).order_by(Shareholder.code).all()
-    return render_template("masters/shareholders.html", rows=rows, next_code=_next_code(Shareholder, current_user.company_id, "SH"))
+    return render_template(
+        "masters/shareholders.html", rows=rows, bank_accounts=bank_accounts,
+        next_code=_next_code(Shareholder, current_user.company_id, "SH"),
+        balances={r.id: partner_balance(current_user.company_id, "shareholder", r.id) for r in rows},
+    )
 
 
 # ---------- Stock locations (warehouse / outlet) ----------

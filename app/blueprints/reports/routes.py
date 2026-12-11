@@ -6,7 +6,7 @@ from flask import Blueprint, render_template, request, send_file, url_for
 from flask_login import login_required, current_user
 
 from app.models.coa import Account, DEBIT_NATURE, ASSET, LIABILITY, EQUITY, INCOME, EXPENSE, CONTROL_BANK, CONTROL_CASH
-from app.models.masters import Customer, Supplier
+from app.models.masters import Customer, Supplier, Depositor, Shareholder
 from app.models.gl import JournalLine, JournalEntry, DR, CR
 from app.services.gl_service import account_balance, partner_balance
 from app.utils import render_printable
@@ -267,6 +267,176 @@ def supplier_statement_pdf():
         balance=balance, balance_label="Closing balance (we owe)",
         pdf_filename=f"Supplier-Statement-{selected.code}.pdf",
     )
+
+
+@bp.route("/depositor-statement")
+@login_required
+def depositor_statement():
+    depositors = Depositor.query.filter_by(company_id=current_user.company_id).order_by(Depositor.name).all()
+    depositor_id = request.args.get("depositor_id", type=int)
+    lines = []
+    balance = Decimal("0")
+    selected = None
+    if depositor_id:
+        selected = Depositor.query.get(depositor_id)
+        q = (
+            JournalLine.query.join(JournalEntry)
+            .filter(
+                JournalEntry.company_id == current_user.company_id,
+                JournalLine.partner_type == "depositor",
+                JournalLine.partner_id == depositor_id,
+            )
+            .order_by(JournalEntry.date, JournalEntry.id)
+        )
+        for l in q.all():
+            delta = l.base_amount if l.side == CR else -l.base_amount
+            balance += delta
+            lines.append({"entry": l.entry, "line": l, "balance": balance})
+    return render_template(
+        "reports/depositor_statement.html", depositors=depositors, lines=lines, selected=selected, balance=balance
+    )
+
+
+def _depositor_statement_data(depositor_id):
+    selected = Depositor.query.filter_by(id=depositor_id, company_id=current_user.company_id).first_or_404()
+    lines = []
+    balance = Decimal("0")
+    q = (
+        JournalLine.query.join(JournalEntry)
+        .filter(
+            JournalEntry.company_id == current_user.company_id,
+            JournalLine.partner_type == "depositor",
+            JournalLine.partner_id == depositor_id,
+        )
+        .order_by(JournalEntry.date, JournalEntry.id)
+    )
+    for l in q.all():
+        delta = l.base_amount if l.side == CR else -l.base_amount
+        balance += delta
+        lines.append({"entry": l.entry, "line": l, "balance": balance})
+    return selected, lines, balance
+
+
+@bp.route("/depositor-statement/print")
+@login_required
+def depositor_statement_print():
+    depositor_id = request.args.get("depositor_id", type=int)
+    selected, lines, balance = _depositor_statement_data(depositor_id)
+    return render_printable(
+        "reports/statement_print.html", doc_label="Depositor Statement", party=selected, lines=lines, balance=balance,
+        balance_label="Closing balance (we owe)",
+        pdf_url=url_for("reports.depositor_statement_pdf", depositor_id=depositor_id),
+        back_url=url_for("reports.depositor_statement", depositor_id=depositor_id),
+    )
+
+
+@bp.route("/depositor-statement/pdf")
+@login_required
+def depositor_statement_pdf():
+    depositor_id = request.args.get("depositor_id", type=int)
+    selected, lines, balance = _depositor_statement_data(depositor_id)
+    return render_printable(
+        "reports/statement_print.html", pdf=True, doc_label="Depositor Statement", party=selected, lines=lines,
+        balance=balance, balance_label="Closing balance (we owe)",
+        pdf_filename=f"Depositor-Statement-{selected.code}.pdf",
+    )
+
+
+@bp.route("/shareholder-statement")
+@login_required
+def shareholder_statement():
+    shareholders = Shareholder.query.filter_by(company_id=current_user.company_id).order_by(Shareholder.name).all()
+    shareholder_id = request.args.get("shareholder_id", type=int)
+    lines = []
+    balance = Decimal("0")
+    selected = None
+    if shareholder_id:
+        selected = Shareholder.query.get(shareholder_id)
+        q = (
+            JournalLine.query.join(JournalEntry)
+            .filter(
+                JournalEntry.company_id == current_user.company_id,
+                JournalLine.partner_type == "shareholder",
+                JournalLine.partner_id == shareholder_id,
+            )
+            .order_by(JournalEntry.date, JournalEntry.id)
+        )
+        for l in q.all():
+            delta = l.base_amount if l.side == CR else -l.base_amount
+            balance += delta
+            lines.append({"entry": l.entry, "line": l, "balance": balance})
+    return render_template(
+        "reports/shareholder_statement.html", shareholders=shareholders, lines=lines, selected=selected, balance=balance
+    )
+
+
+def _shareholder_statement_data(shareholder_id):
+    selected = Shareholder.query.filter_by(id=shareholder_id, company_id=current_user.company_id).first_or_404()
+    lines = []
+    balance = Decimal("0")
+    q = (
+        JournalLine.query.join(JournalEntry)
+        .filter(
+            JournalEntry.company_id == current_user.company_id,
+            JournalLine.partner_type == "shareholder",
+            JournalLine.partner_id == shareholder_id,
+        )
+        .order_by(JournalEntry.date, JournalEntry.id)
+    )
+    for l in q.all():
+        delta = l.base_amount if l.side == CR else -l.base_amount
+        balance += delta
+        lines.append({"entry": l.entry, "line": l, "balance": balance})
+    return selected, lines, balance
+
+
+@bp.route("/shareholder-statement/print")
+@login_required
+def shareholder_statement_print():
+    shareholder_id = request.args.get("shareholder_id", type=int)
+    selected, lines, balance = _shareholder_statement_data(shareholder_id)
+    return render_printable(
+        "reports/statement_print.html", doc_label="Shareholder Statement", party=selected, lines=lines, balance=balance,
+        balance_label="Closing balance (capital invested)",
+        pdf_url=url_for("reports.shareholder_statement_pdf", shareholder_id=shareholder_id),
+        back_url=url_for("reports.shareholder_statement", shareholder_id=shareholder_id),
+    )
+
+
+@bp.route("/shareholder-statement/pdf")
+@login_required
+def shareholder_statement_pdf():
+    shareholder_id = request.args.get("shareholder_id", type=int)
+    selected, lines, balance = _shareholder_statement_data(shareholder_id)
+    return render_printable(
+        "reports/statement_print.html", pdf=True, doc_label="Shareholder Statement", party=selected, lines=lines,
+        balance=balance, balance_label="Closing balance (capital invested)",
+        pdf_filename=f"Shareholder-Statement-{selected.code}.pdf",
+    )
+
+
+@bp.route("/account-ledger")
+@login_required
+def account_ledger():
+    """Generic ledger view for any single Chart-of-Accounts account —
+    used by the COA tree's "View Ledger" action on non-control leaf
+    accounts (bank/cash accounts have their own dedicated page below,
+    but this covers everything else: VAT accounts, expense accounts,
+    group-less equity accounts, etc.)."""
+    account_id = request.args.get("account_id", type=int)
+    account = Account.query.filter_by(id=account_id, company_id=current_user.company_id).first_or_404()
+    lines = []
+    balance = Decimal("0")
+    q = (
+        JournalLine.query.join(JournalEntry)
+        .filter(JournalEntry.company_id == current_user.company_id, JournalLine.account_id == account_id)
+        .order_by(JournalEntry.date, JournalEntry.id)
+    )
+    for l in q.all():
+        delta = l.base_amount if l.side == DR else -l.base_amount
+        balance += delta
+        lines.append({"entry": l.entry, "line": l, "balance": balance})
+    return render_template("reports/account_ledger.html", account=account, lines=lines, balance=balance)
 
 
 @bp.route("/cash-bank")

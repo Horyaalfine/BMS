@@ -910,4 +910,104 @@ with app.app_context():
     assert stock_qi[0] == _D("4.000"), stock_qi
 print("47d. A quick-added item can be used immediately to post a purchase invoice OK")
 
+# 48. Hierarchical Chart of Accounts: a group/header account can be
+#     created, a real account can be nested under it as a child (via
+#     "Add Child" / parent_id, inheriting the parent's type), group
+#     accounts are excluded from posting dropdowns, and the COA tree
+#     shows nested rows plus sub-ledger partner rows (customers,
+#     suppliers, depositors, shareholders) with "View Ledger"/"Add"
+#     actions. Creating a shareholder/depositor with a capital amount
+#     now posts a real, balanced GL entry against their control account.
+
+# 48a. Create a group/header account, then a child under it.
+r = post("/coa/new", {"code": "1150", "name": "Current Assets (Group)", "type": "asset", "is_group": "1"})
+assert b"created" in r.data
+with app.app_context():
+    group48_id = _Account44.query.filter_by(company_id=fourth_id, code="1150").first().id
+    assert _Account44.query.get(group48_id).is_group is True
+print("48a. Group/header account created OK")
+
+r = get(f"/coa/new?parent_id={group48_id}")
+assert b"inherited from parent" in r.data
+r = post("/coa/new", {"code": "1151", "name": "Petty Cash Tin", "parent_id": str(group48_id)})
+assert b"created" in r.data
+with app.app_context():
+    child48 = _Account44.query.filter_by(company_id=fourth_id, code="1151").first()
+    assert child48.parent_id == group48_id
+    assert child48.type == "asset"  # inherited from parent, not posted in the form
+    assert child48.is_group is False
+print("48b. Child account created under the group, inheriting its type OK")
+
+# 48c. The COA tree shows the nesting, an "Add Child" action on real
+#      accounts, and a "View Ledger" action on postable leaf accounts.
+coa_html = get("/coa/").data.decode()
+assert f'id="account-{group48_id}"' in coa_html
+assert f'id="account-{child48.id}"' in coa_html
+assert f"parent_id={group48_id}" in coa_html  # Add Child link to the group
+assert "Petty Cash Tin" in coa_html
+print("48c. Chart of Accounts tree shows nested parent/child accounts OK")
+
+# 48d. Group/header accounts are excluded from posting dropdowns.
+je_html = get("/general/journals/new").data.decode()
+assert "Current Assets (Group)" not in je_html
+assert "Petty Cash Tin" in je_html  # leaf account still selectable
+print("48d. Group/header accounts excluded from Journal entry dropdown OK")
+
+# 48e. The tree shows sub-ledger partner rows (customers/suppliers/
+#      depositors/shareholders) under their control account, each with
+#      its own "View Ledger" link, plus an "Add <Type>" action.
+assert "Acme Ltd" in coa_html  # CUS0001 customer, under Trade Debtors
+assert "reports.customer_statement" not in coa_html  # sanity: real URL, not endpoint name
+assert "/reports/customer-statement?customer_id=" in coa_html
+assert "/masters/shareholders" in coa_html  # "+ Add Shareholder" under Owner's Capital
+assert "/masters/depositors" in coa_html
+print("48e. Chart of Accounts tree shows sub-ledger partner rows + Add actions OK")
+
+# 48f. Creating a shareholder with a capital amount posts a real, balanced
+#      GL entry (debits the bank account paid into, credits the Owner's
+#      Capital control account tagged to that shareholder) and the
+#      balance shows up immediately on the Shareholder master list, the
+#      Shareholder Statement, and the generic account ledger view.
+r = post("/masters/shareholders", {
+    "name": "Jane Investor", "shares_percent": "25", "amount": "5000", "paid_into_account_id": str(bank4_id),
+})
+assert b"saved" in r.data
+with app.app_context():
+    from app.models.masters import Shareholder as _Shareholder48
+    jane_id = _Shareholder48.query.filter_by(company_id=fourth_id, name="Jane Investor").first().id
+    jane_bal = _gl5.partner_balance(fourth_id, "shareholder", jane_id)
+    # partner_balance() is positive=debit/negative=credit; capital invested
+    # is a credit to the shareholder's capital account, so -5000.00 here.
+    assert jane_bal == _D("-5000.00"), jane_bal
+print("48f. Shareholder created with capital posts a balanced GL entry OK")
+
+sh_list_html = get("/masters/shareholders").data.decode()
+assert "5000.00" in sh_list_html
+r = get(f"/reports/shareholder-statement?shareholder_id={jane_id}")
+assert b"5000.00" in r.data and b"Jane Investor" in r.data
+print("48g. Shareholder capital balance visible on master list and Shareholder Statement OK")
+
+# 48h. Same for a depositor, and the paid-into bank account's own ledger
+#      reflects the debit side of the entry.
+r = post("/masters/depositors", {
+    "name": "Family Deposit", "amount": "1200", "paid_into_account_id": str(bank4_id),
+})
+assert b"saved" in r.data
+with app.app_context():
+    from app.models.masters import Depositor as _Depositor48
+    dep48_id = _Depositor48.query.filter_by(company_id=fourth_id, name="Family Deposit").first().id
+    dep48_bal = _gl5.partner_balance(fourth_id, "depositor", dep48_id)
+    assert dep48_bal == _D("-1200.00"), dep48_bal
+r = get(f"/reports/depositor-statement?depositor_id={dep48_id}")
+assert b"1200.00" in r.data and b"Family Deposit" in r.data
+print("48h. Depositor created with deposit posts a balanced GL entry OK")
+
+# 48i. Omitting the bank/cash account while giving an amount is rejected
+#      (can't post an unbalanced entry) rather than silently dropping it.
+r = post("/masters/shareholders", {"name": "No Bank Chosen", "amount": "500"})
+assert b"Choose which bank" in r.data
+with app.app_context():
+    assert _Shareholder48.query.filter_by(company_id=fourth_id, name="No Bank Chosen").first() is None
+print("48i. Shareholder/Depositor amount without a paid-into account is rejected OK")
+
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")

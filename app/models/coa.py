@@ -31,6 +31,7 @@ class Account(db.Model):
     name = db.Column(db.String(150), nullable=False)
     type = db.Column(db.String(20), nullable=False)
     parent_id = db.Column(db.Integer, db.ForeignKey("accounts.id"), nullable=True)
+    is_group = db.Column(db.Boolean, nullable=False, default=False, server_default=db.text("false"))
     control_type = db.Column(db.String(20), nullable=True)  # customer/supplier/depositor/bank/cash/stock
     currency_code = db.Column(db.String(3), nullable=True)  # if set, account is a foreign-currency account
     is_system = db.Column(db.Boolean, default=False)  # protected default accounts, not deletable

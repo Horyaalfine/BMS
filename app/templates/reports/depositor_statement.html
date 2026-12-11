@@ -1,0 +1,33 @@
+{% extends "shared/base.html" %}
+{% block title %}Depositor Statement{% endblock %}
+{% block content %}
+<h3 class="mb-3">Depositor Statement</h3>
+<form method="get" class="mb-3">
+  <select name="depositor_id" class="form-select" style="max-width:360px" onchange="this.form.submit()">
+    <option value="">— select depositor —</option>
+    {% for d in depositors %}<option value="{{ d.id }}" {{ "selected" if selected and selected.id==d.id }}>{{ d.code }} — {{ d.name }}</option>{% endfor %}
+  </select>
+</form>
+{% if selected %}
+<div class="card"><div class="card-body">
+  <div class="d-flex justify-content-between align-items-center">
+    <h5>{{ selected.name }}</h5>
+    <a href="{{ url_for('reports.depositor_statement_print', depositor_id=selected.id) }}" class="btn btn-outline-secondary btn-sm">🖨️ Print / Export PDF</a>
+  </div>
+  <table class="table table-sm">
+    <thead><tr><th>Date</th><th>Ref</th><th>Memo</th><th class="text-end">Debit</th><th class="text-end">Credit</th><th class="text-end">Balance</th></tr></thead>
+    <tbody>
+    {% for row in lines %}
+      <tr>
+        <td>{{ row.entry.date }}</td><td>{{ row.entry.number }}</td><td>{{ row.line.memo or row.entry.narration or "" }}</td>
+        <td class="text-end">{{ "%.2f"|format(row.line.base_amount) if row.line.side=="dr" else "" }}</td>
+        <td class="text-end">{{ "%.2f"|format(row.line.base_amount) if row.line.side=="cr" else "" }}</td>
+        <td class="text-end">{{ "%.2f"|format(row.balance) }}</td>
+      </tr>
+    {% else %}<tr><td colspan="6" class="text-secondary">No activity yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <p class="text-end"><strong>Closing balance (we owe): {{ "%.2f"|format(balance) }}</strong></p>
+</div></div>
+{% endif %}
+{% endblock %}

@@ -14,6 +14,13 @@
         <div class="mb-2"><label class="form-label small">Phone</label><input name="phone" class="form-control form-control-sm"></div>
         <div class="mb-2"><label class="form-label small">Email</label><input type="email" name="email" class="form-control form-control-sm"></div>
         <div class="mb-2"><label class="form-label small">Shares %</label><input type="number" step="0.01" name="shares_percent" class="form-control form-control-sm" placeholder="e.g. 50"></div>
+        <div class="mb-2"><label class="form-label small">Capital invested (optional)</label><input type="number" step="0.01" name="amount" class="form-control form-control-sm" placeholder="0.00"></div>
+        <div class="mb-2"><label class="form-label small">Paid into</label>
+          <select name="paid_into_account_id" class="form-select form-select-sm">
+            <option value="">— select account —</option>
+            {% for a in bank_accounts %}<option value="{{ a.id }}">{{ a.code }} — {{ a.name }}</option>{% endfor %}
+          </select>
+        </div>
         <div class="mb-2"><label class="form-label small">Notes</label><textarea name="notes" class="form-control form-control-sm"></textarea></div>
         <button class="btn btn-primary btn-sm w-100">Add shareholder</button>
       </form>
@@ -22,11 +29,12 @@
   <div class="col-md-8">
     <div class="card"><div class="card-body">
       <table class="table table-sm">
-        <thead><tr><th>Code</th><th>Name</th><th>Phone</th><th>Email</th><th>Shares %</th></tr></thead>
+        <thead><tr><th>Code</th><th>Name</th><th>Phone</th><th>Email</th><th>Shares %</th><th class="text-end">Capital balance</th></tr></thead>
         <tbody>
         {% for s in rows %}
-          <tr><td>{{ s.code }}</td><td>{{ s.name }}</td><td>{{ s.phone or "" }}</td><td>{{ s.email or "" }}</td><td>{{ s.shares_percent or "" }}</td></tr>
-        {% else %}<tr><td colspan="5" class="text-secondary">No shareholders yet.</td></tr>{% endfor %}
+          <tr><td>{{ s.code }}</td><td>{{ s.name }}</td><td>{{ s.phone or "" }}</td><td>{{ s.email or "" }}</td><td>{{ s.shares_percent or "" }}</td>
+            <td class="text-end">{{ "%.2f"|format(balances[s.id]) }}</td></tr>
+        {% else %}<tr><td colspan="6" class="text-secondary">No shareholders yet.</td></tr>{% endfor %}
         </tbody>
       </table>
     </div></div>

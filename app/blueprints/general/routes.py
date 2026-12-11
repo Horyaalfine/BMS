@@ -19,7 +19,12 @@ bp = Blueprint("general", __name__)
 
 
 def _accounts():
-    return Account.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Account.code).all()
+    # Group/header accounts (is_group=True) exist only to organize the Chart
+    # of Accounts tree and cannot be posted to directly — exclude them.
+    return (
+        Account.query.filter_by(company_id=current_user.company_id, is_active=True, is_group=False)
+        .order_by(Account.code).all()
+    )
 
 
 # ---------------- Expense Entry ----------------
