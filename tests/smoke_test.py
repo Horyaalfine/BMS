@@ -1036,4 +1036,52 @@ with app.app_context():
     assert pinv49.total == _D("24.00"), pinv49.total
 print("49b. Posting transport_amount/other_charges/narration to the form has no effect OK")
 
+# 50. A customer who pays in full at checkout (a cash sale, "On invoice"
+#     left unticked) never gets a line posted against Trade Debtors, so
+#     they should not appear under it in the Chart of Accounts tree —
+#     that tree is a debtors/creditors breakdown of who currently owes
+#     money, not the full customer master list. Their name still shows
+#     correctly on the invoice/receipt itself either way.
+with app.app_context():
+    cust50_bal0 = _gl5.partner_balance(fourth_id, "customer", cust5b_id)
+
+r = post("/sales/invoices/new", {
+    "customer_id": str(cust5b_id), "location_id": str(loc4_id),
+    "payment_account_id": str(bank4_id),  # is_credit left off => cash sale
+    "item_id": [str(item5_id)], "qty": ["1"], "unit_price": ["25"], "vat_rate": ["20"],
+})
+assert b"posted" in r.data
+with app.app_context():
+    cash_sale5 = _SalesInvoice5.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice5.id.desc()).first()
+    assert cash_sale5.is_credit is False
+    # No new receivable was created for this customer by a cash sale.
+    assert _gl5.partner_balance(fourth_id, "customer", cust5b_id) == cust50_bal0
+print("50a. Cash sale posts straight to bank, not to the customer's receivable OK")
+
+with app.app_context():
+    cust5b_name = _Customer5.query.get(cust5b_id).name
+
+r = get(f"/sales/invoices/{cash_sale5.id}")
+assert b"Cash sale" in r.data and cust5b_name.encode() in r.data
+print("50b. Cash sale invoice/receipt still shows the customer's name OK")
+
+coa_html_50 = get("/coa/").data.decode()
+with app.app_context():
+    cust5b_has_balance = _gl5.partner_balance(fourth_id, "customer", cust5b_id) != 0
+if not cust5b_has_balance:
+    assert cust5b_name not in coa_html_50, (
+        f"{cust5b_name} has a zero balance (cash sale only) but still appears "
+        "under Trade Debtors in the Chart of Accounts tree"
+    )
+print("50c. A customer with no open balance (cash sale only) is not listed under Trade Debtors OK")
+
+r = post("/sales/invoices/new", {
+    "customer_id": str(cust5b_id), "location_id": str(loc4_id), "is_credit": "on",
+    "item_id": [str(item5_id)], "qty": ["1"], "unit_price": ["25"], "vat_rate": ["20"],
+})
+assert b"posted" in r.data
+coa_html_50b = get("/coa/").data.decode()
+assert cust5b_name in coa_html_50b, "A customer with a genuine credit-sale balance should appear under Trade Debtors"
+print("50d. A customer who does have an open credit-sale balance is listed under Trade Debtors OK")
+
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")

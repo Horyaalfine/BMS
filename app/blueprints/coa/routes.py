@@ -55,6 +55,15 @@ def _build_node(acct, balances):
         rows = model.query.filter_by(company_id=acct.company_id).order_by(model.code).all()
         for r in rows:
             bal = partner_balance(acct.company_id, ptype, r.id)
+            # A customer paid in full at checkout (a cash sale) never gets a
+            # line posted against this control account at all — only an
+            # on-credit sale does — so partner_balance() is 0 for them, same
+            # as a customer/supplier who has simply been settled in full.
+            # Only list partners who currently have an open balance here;
+            # this is a debtors/creditors breakdown, not the full customer
+            # master list (Masters -> Customers has that).
+            if bal == 0:
+                continue
             # partner_balance() is positive=debit balance / negative=credit
             # balance; flip the sign for credit-normal control accounts
             # (supplier/depositor/shareholder) so the tree shows a normal,
