@@ -1,0 +1,65 @@
+{% extends "shared/base.html" %}
+{% block title %}Accounts Receivable Aging{% endblock %}
+{% block content %}
+<h3 class="mb-3">Accounts Receivable Aging</h3>
+<p class="text-secondary">Outstanding balance on every on-credit sales invoice, bucketed by how overdue it is against its payment-terms due date. Cash sales never appear here — they're settled at checkout.</p>
+<div class="card"><div class="card-body">
+  <table class="table table-sm">
+    <thead>
+      <tr>
+        <th>Customer</th>
+        {% for label in bucket_labels %}<th class="text-end">{{ label }}</th>{% endfor %}
+        <th class="text-end">Total</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for row in report %}
+      <tr>
+        <td><a href="{{ url_for('reports.customer_statement', customer_id=row.customer.id) }}">{{ row.customer.code }} — {{ row.customer.name }}</a></td>
+        {% for label in bucket_labels %}
+          <td class="text-end{{ ' text-danger fw-semibold' if label not in ('Current',) and row.buckets[label] > 0 else '' }}">
+            {{ "%.2f"|format(row.buckets[label]) if row.buckets[label] else "" }}
+          </td>
+        {% endfor %}
+        <th class="text-end">{{ "%.2f"|format(row.total) }}</th>
+      </tr>
+    {% else %}
+      <tr><td colspan="{{ bucket_labels|length + 2 }}" class="text-secondary">No outstanding customer balances.</td></tr>
+    {% endfor %}
+    </tbody>
+    {% if report %}
+    <tfoot>
+      <tr>
+        <th>Grand total</th>
+        {% for label in bucket_labels %}<th class="text-end">{{ "%.2f"|format(grand_totals[label]) }}</th>{% endfor %}
+        <th class="text-end fs-6">{{ "%.2f"|format(grand_total) }}</th>
+      </tr>
+    </tfoot>
+    {% endif %}
+  </table>
+</div></div>
+
+{% if report %}
+<h5 class="mt-4">Invoice detail</h5>
+{% for row in report %}
+<div class="card mt-2"><div class="card-body">
+  <h6>{{ row.customer.code }} — {{ row.customer.name }}</h6>
+  <table class="table table-sm">
+    <thead><tr><th>Invoice</th><th>Date</th><th>Due date</th><th class="text-end">Outstanding</th><th class="text-end">Days overdue</th><th>Aging bucket</th></tr></thead>
+    <tbody>
+    {% for r in row.rows %}
+      <tr>
+        <td><a href="{{ url_for('sales.invoice_view', invoice_id=r.invoice.id) }}">{{ r.invoice.number }}</a></td>
+        <td>{{ r.invoice.date }}</td>
+        <td>{{ r.invoice.due_date }}</td>
+        <td class="text-end">{{ "%.2f"|format(r.outstanding) }}</td>
+        <td class="text-end">{{ r.days_overdue if r.days_overdue > 0 else 0 }}</td>
+        <td>{{ r.bucket }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div></div>
+{% endfor %}
+{% endif %}
+{% endblock %}

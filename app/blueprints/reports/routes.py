@@ -196,6 +196,24 @@ def customer_statement_pdf():
     )
 
 
+@bp.route("/aging-receivables")
+@login_required
+def aging_receivables():
+    from app.services.aging_service import company_aging_report, AGING_BUCKETS
+    report = company_aging_report(current_user.company_id)
+    bucket_labels = [label for label, _, _ in AGING_BUCKETS]
+    grand_totals = {label: Decimal("0") for label in bucket_labels}
+    grand_total = Decimal("0")
+    for row in report:
+        for label in bucket_labels:
+            grand_totals[label] += row["buckets"][label]
+        grand_total += row["total"]
+    return render_template(
+        "reports/aging_receivables.html", report=report, bucket_labels=bucket_labels,
+        grand_totals=grand_totals, grand_total=grand_total,
+    )
+
+
 @bp.route("/supplier-statement")
 @login_required
 def supplier_statement():

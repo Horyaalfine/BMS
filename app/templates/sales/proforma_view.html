@@ -34,9 +34,13 @@
     </div>
     <div class="col-md-3 d-flex align-items-end">
       <div class="form-check">
-        <input class="form-check-input" type="checkbox" name="is_credit" id="is_credit" checked onchange="document.getElementById('payWrap').style.display=this.checked?'none':'block'">
+        <input class="form-check-input" type="checkbox" name="is_credit" id="is_credit" checked onchange="document.getElementById('payWrap').style.display=this.checked?'none':'block'; document.getElementById('termsWrap').style.display=this.checked?'block':'none';">
         <label class="form-check-label" for="is_credit">On invoice (credit sale)</label>
       </div>
+    </div>
+    <div class="col-md-2" id="termsWrap">
+      <label class="form-label">Payment terms (days)</label>
+      <input type="number" step="1" min="0" name="payment_terms_days" class="form-control" value="30">
     </div>
     <div class="col-md-5" id="payWrap" style="display:none;">
       <label class="form-label">Received into (cash sale)</label>

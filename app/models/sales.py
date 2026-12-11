@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from app.extensions import db
 
 DRAFT = "draft"
@@ -18,6 +18,7 @@ class SalesInvoice(db.Model):
     currency_code = db.Column(db.String(3), nullable=False, default="GBP")
     fx_rate = db.Column(db.Numeric(18, 6), nullable=False, default=1)
     is_credit = db.Column(db.Boolean, default=False)  # on invoice (true) vs cash sale (false)
+    payment_terms_days = db.Column(db.Integer, nullable=False, default=0, server_default=db.text("0"))
     subtotal = db.Column(db.Numeric(18, 2), default=0)
     vat_amount = db.Column(db.Numeric(18, 2), default=0)
     total = db.Column(db.Numeric(18, 2), default=0)
@@ -34,6 +35,17 @@ class SalesInvoice(db.Model):
     __table_args__ = (
         db.UniqueConstraint("company_id", "number", name="uq_si_company_number"),
     )
+
+    @property
+    def due_date(self):
+        """Payment due date = invoice date + payment terms (0 = due on
+        the invoice date itself, i.e. "due on receipt")."""
+        return self.date + timedelta(days=self.payment_terms_days or 0)
+
+    @property
+    def days_overdue(self):
+        """Positive = overdue by this many days; 0 or negative = not yet due."""
+        return (datetime.utcnow().date() - self.due_date).days
 
 
 class SalesInvoiceLine(db.Model):

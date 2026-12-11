@@ -16,7 +16,21 @@
     <a href="{{ url_for('sales.invoice_list') }}" class="btn btn-link">← Back</a>
   </div>
 </div>
-<p class="text-secondary">{{ invoice.date }} · {{ invoice.customer.name }} · {{ "Credit sale" if invoice.is_credit else "Cash sale" }} · {{ invoice.location.name if invoice.location }}</p>
+<p class="text-secondary">
+  {{ invoice.date }} · {{ invoice.customer.name }} · {{ "Credit sale" if invoice.is_credit else "Cash sale" }} · {{ invoice.location.name if invoice.location }}
+  {% if invoice.is_credit %}
+    · Due {{ invoice.due_date }} ({{ invoice.payment_terms_days }} days)
+    {% if outstanding %}
+      {% if outstanding.days_overdue > 0 %}
+        <span class="badge text-bg-danger">Overdue {{ outstanding.days_overdue }} days — £{{ "%.2f"|format(outstanding.outstanding) }} outstanding</span>
+      {% else %}
+        <span class="badge text-bg-warning">£{{ "%.2f"|format(outstanding.outstanding) }} outstanding</span>
+      {% endif %}
+    {% else %}
+      <span class="badge text-bg-success">Paid in full</span>
+    {% endif %}
+  {% endif %}
+</p>
 <div class="card"><div class="card-body">
 <table class="table table-sm">
   <thead><tr><th>Code</th><th>Item</th><th class="text-end">Qty</th><th class="text-end">Unit Price</th><th class="text-end">VAT%</th><th class="text-end">Line Total</th></tr></thead>

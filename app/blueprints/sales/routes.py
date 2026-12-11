@@ -75,6 +75,9 @@ def invoice_new():
         location_id = int(request.form["location_id"])
         is_credit = request.form.get("is_credit") == "on"
         payment_account_id = request.form.get("payment_account_id")
+        # Payment terms only mean anything for a credit sale — a cash sale
+        # is paid in full at checkout, so its due date is the sale date.
+        payment_terms_days = int(request.form.get("payment_terms_days") or 0) if is_credit else 0
         item_ids = request.form.getlist("item_id")
         qtys = request.form.getlist("qty")
         prices = request.form.getlist("unit_price")
@@ -94,6 +97,7 @@ def invoice_new():
             customer_id=customer_id,
             location_id=location_id,
             is_credit=is_credit,
+            payment_terms_days=payment_terms_days,
             narration=request.form.get("narration"),
             created_by=current_user.id,
         )
@@ -169,7 +173,14 @@ def invoice_new():
 def invoice_view(invoice_id):
     invoice = SalesInvoice.query.filter_by(id=invoice_id, company_id=current_user.company_id).first_or_404()
     can_edit = not _sales_invoice_in_use(invoice_id)
-    return render_template("sales/invoice_view.html", invoice=invoice, can_edit=can_edit)
+    outstanding = None
+    if invoice.is_credit:
+        from app.services.aging_service import customer_invoice_aging
+        for row in customer_invoice_aging(current_user.company_id, invoice.customer_id):
+            if row["invoice"].id == invoice.id:
+                outstanding = row
+                break
+    return render_template("sales/invoice_view.html", invoice=invoice, can_edit=can_edit, outstanding=outstanding)
 
 
 @bp.route("/invoices/<int:invoice_id>/edit", methods=["GET", "POST"])
@@ -194,6 +205,7 @@ def invoice_edit(invoice_id):
         location_id = int(request.form["location_id"])
         is_credit = request.form.get("is_credit") == "on"
         payment_account_id = request.form.get("payment_account_id")
+        payment_terms_days = int(request.form.get("payment_terms_days") or 0) if is_credit else 0
         item_ids = request.form.getlist("item_id")
         qtys = request.form.getlist("qty")
         prices = request.form.getlist("unit_price")
@@ -216,6 +228,7 @@ def invoice_edit(invoice_id):
         invoice.customer_id = customer_id
         invoice.location_id = location_id
         invoice.is_credit = is_credit
+        invoice.payment_terms_days = payment_terms_days
         invoice.narration = request.form.get("narration")
 
         subtotal = Decimal("0")
@@ -585,6 +598,7 @@ def proforma_to_invoice(proforma_id):
     location_id = int(request.form["location_id"])
     is_credit = request.form.get("is_credit") == "on"
     payment_account_id = request.form.get("payment_account_id")
+    payment_terms_days = int(request.form.get("payment_terms_days") or 0) if is_credit else 0
     if not is_credit and not payment_account_id:
         flash("Select a bank/cash account for a cash sale.", "danger")
         return redirect(url_for("sales.proforma_view", proforma_id=proforma.id))
@@ -596,6 +610,7 @@ def proforma_to_invoice(proforma_id):
         customer_id=proforma.customer_id,
         location_id=location_id,
         is_credit=is_credit,
+        payment_terms_days=payment_terms_days,
         narration=f"From proforma invoice {proforma.number}",
         created_by=current_user.id,
     )

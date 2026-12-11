@@ -22,11 +22,15 @@
     </div>
     <div class="col-md-2 d-flex align-items-end">
       <div class="form-check">
-        <input class="form-check-input" type="checkbox" name="is_credit" id="is_credit" {{ "checked" if not invoice or invoice.is_credit }} onchange="document.getElementById('paymentWrap').style.display=this.checked?'none':'block'">
+        <input class="form-check-input" type="checkbox" name="is_credit" id="is_credit" {{ "checked" if not invoice or invoice.is_credit else "" }} onchange="document.getElementById('paymentWrap').style.display=this.checked?'none':'block'; document.getElementById('termsWrap').style.display=this.checked?'block':'none';">
         <label class="form-check-label" for="is_credit">On invoice (credit sale)</label>
       </div>
     </div>
-    <div class="col-md-4" id="paymentWrap" style="{{ 'display:none' if not invoice or invoice.is_credit }}">
+    <div class="col-md-2" id="termsWrap" style="{{ 'display:none' if invoice and not invoice.is_credit else '' }}">
+      <label class="form-label">Payment terms (days)</label>
+      <input type="number" step="1" min="0" name="payment_terms_days" class="form-control" value="{{ invoice.payment_terms_days if invoice else 30 }}">
+    </div>
+    <div class="col-md-4" id="paymentWrap" style="{{ 'display:none' if not invoice or invoice.is_credit else '' }}">
       <label class="form-label">Received into (cash sale)</label>
       <select name="payment_account_id" class="form-select">
         <option value="">— select —</option>

@@ -7,17 +7,18 @@
 </div>
 <div class="card"><div class="card-body">
 <table class="table table-sm table-hover">
-  <thead><tr><th>No.</th><th>Date</th><th>Customer</th><th>Type</th><th class="text-end">Total</th><th>Status</th></tr></thead>
+  <thead><tr><th>No.</th><th>Date</th><th>Customer</th><th>Type</th><th>Due date</th><th class="text-end">Total</th><th>Status</th></tr></thead>
   <tbody>
   {% for inv in rows %}
     <tr>
       <td><a href="{{ url_for('sales.invoice_view', invoice_id=inv.id) }}">{{ inv.number }}</a></td>
       <td>{{ inv.date }}</td><td>{{ inv.customer.name }}</td>
       <td>{{ "Credit" if inv.is_credit else "Cash" }}</td>
+      <td>{{ inv.due_date if inv.is_credit else "" }}</td>
       <td class="text-end">{{ "%.2f"|format(inv.total) }}</td>
       <td><span class="badge text-bg-{{ 'success' if inv.status=='posted' else 'secondary' }}">{{ inv.status }}</span></td>
     </tr>
-  {% else %}<tr><td colspan="6" class="text-secondary">No invoices yet.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="7" class="text-secondary">No invoices yet.</td></tr>{% endfor %}
   </tbody>
 </table>
 </div></div>

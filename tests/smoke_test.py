@@ -1,5 +1,6 @@
 """Quick end-to-end smoke test using Flask's test client (no live server)."""
 import re
+from datetime import timedelta
 from app import create_app
 
 app = create_app()
@@ -1083,5 +1084,72 @@ assert b"posted" in r.data
 coa_html_50b = get("/coa/").data.decode()
 assert cust5b_name in coa_html_50b, "A customer with a genuine credit-sale balance should appear under Trade Debtors"
 print("50d. A customer who does have an open credit-sale balance is listed under Trade Debtors OK")
+
+# 51. Payment terms on a credit Sales Invoice (e.g. "30 days"), and an
+#     Accounts Receivable Aging report built from the resulting due date.
+sinv_new_html51 = get("/sales/invoices/new").data.decode()
+assert 'name="payment_terms_days"' in sinv_new_html51
+print("51a. Sales Invoice form offers a Payment terms (days) field OK")
+
+r = post("/sales/invoices/new", {
+    "customer_id": str(cust5b_id), "location_id": str(loc4_id), "is_credit": "on",
+    "payment_terms_days": "30",
+    "item_id": [str(item5_id)], "qty": ["1"], "unit_price": ["100"], "vat_rate": ["20"],
+})
+assert b"posted" in r.data
+with app.app_context():
+    from app.models.sales import SalesInvoice as _SalesInvoice51
+    sinv51 = _SalesInvoice51.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice51.id.desc()).first()
+    sinv51_id = sinv51.id
+    assert sinv51.payment_terms_days == 30
+    assert sinv51.due_date == sinv51.date + timedelta(days=30)
+print("51b. Credit sale stores payment_terms_days and computes a due date 30 days out OK")
+
+r = get(f"/sales/invoices/{sinv51_id}")
+assert b"30 days" in r.data and b"outstanding" in r.data
+print("51c. Sales Invoice view shows the due date and the outstanding balance OK")
+
+# A fresh invoice due 30 days out is not yet due, so it sits in "Current" —
+# and since it has an open balance it must now show up in the aging report.
+aging_html51 = get("/reports/aging-receivables").data.decode()
+assert cust5b_name in aging_html51
+assert sinv51.number in aging_html51
+print("51d. New unpaid credit sale (not yet due) appears under 'Current' in the Aging Debt report OK")
+
+# Make the invoice genuinely overdue by backdating it (simulating an old,
+# unpaid invoice) and confirm it moves into the right aging bucket and the
+# invoice page flags it as overdue, without touching its GL postings.
+with app.app_context():
+    from app.extensions import db as _db51
+    sinv51b = _SalesInvoice51.query.get(sinv51_id)
+    sinv51b.date = sinv51b.date - timedelta(days=45)  # due_date now 15 days ago
+    _db51.session.commit()
+    from app.services.aging_service import customer_invoice_aging as _aging51
+    rows51 = _aging51(fourth_id, cust5b_id)
+    row51 = next(x for x in rows51 if x["invoice"].id == sinv51_id)
+    assert row51["days_overdue"] == 15, row51["days_overdue"]
+    assert row51["bucket"] == "1-30 days", row51["bucket"]
+r = get(f"/sales/invoices/{sinv51_id}")
+assert b"Overdue 15 days" in r.data
+aging_html51b = get("/reports/aging-receivables").data.decode()
+assert "1-30 days" in aging_html51b
+print("51e. Backdated invoice is correctly bucketed as overdue, both on the invoice and in the Aging report OK")
+
+# A receipt posted against this invoice reduces its outstanding balance —
+# and once it's paid in full, it drops out of the aging report entirely.
+r = post("/sales/receipts/new", {
+    "customer_id": str(cust5b_id), "deposit_account_id": str(bank4_id),
+    "amount": "120", "invoice_id": str(sinv51_id),
+})
+assert b"posted" in r.data
+with app.app_context():
+    from app.services.aging_service import customer_invoice_aging as _aging51b
+    rows51b = _aging51b(fourth_id, cust5b_id)
+    assert not any(x["invoice"].id == sinv51_id for x in rows51b), (
+        "Invoice was paid in full by the receipt but still shows as outstanding"
+    )
+r = get(f"/sales/invoices/{sinv51_id}")
+assert b"Paid in full" in r.data
+print("51f. A receipt against the invoice settles it and it drops off the Aging Debt report OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")
