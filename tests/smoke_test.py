@@ -1374,4 +1374,28 @@ with app.app_context():
     assert _Item53.query.get(variant1_id).has_variants is False
 print("53k. A variant item cannot be turned into a template OK")
 
+# 54. Landed Cost Voucher form matches the reference ERPNext-style flow:
+#     a "Get Items" live preview of the selected invoice's lines (Qty,
+#     Rate, Amount) via a JSON endpoint, plus Total Invoice / Total
+#     Charges / Grand Total summary fields, before anything is saved.
+r = get("/stock/landed-cost-vouchers/new")
+assert b"Get Items From Purchase Invoice" in r.data
+assert b"Total Invoice" in r.data and b"Total Charges" in r.data and b"Grand Total" in r.data
+assert b"Applicable Charges" in r.data and b"Add. Cost" in r.data and b"Actual Cost" in r.data
+print("54a. New Landed Cost Voucher form offers a 'Get Items' preview and running totals OK")
+
+r = client.get(f"/stock/landed-cost-vouchers/invoice-lines/{pinv52_id}")
+assert r.status_code == 200, r.data
+preview = r.get_json()
+assert preview["invoice_total"] == 130.0, preview
+codes = {l["item_code"] for l in preview["lines"]}
+with app.app_context():
+    item4_code = _Item4.query.get(int(item4_id)).code
+    item5_code = _Item4.query.get(int(item5_id)).code
+assert codes == {item4_code, item5_code}, (codes, item4_code, item5_code)
+by_code = {l["item_code"]: l for l in preview["lines"]}
+assert by_code[item4_code]["qty"] == 10.0 and by_code[item4_code]["amount"] == 50.0
+assert by_code[item5_code]["qty"] == 40.0 and by_code[item5_code]["amount"] == 80.0
+print("54b. Invoice-lines JSON endpoint returns qty/rate/amount per line for the preview table OK")
+
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")

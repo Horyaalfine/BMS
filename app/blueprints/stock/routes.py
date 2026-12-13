@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from flask import Blueprint, render_template, request, redirect, url_for, flash
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify
 from flask_login import login_required, current_user
 
 from app.extensions import db
@@ -108,6 +108,29 @@ def transfer_new():
 def lcv_list():
     rows = LandedCostVoucher.query.filter_by(company_id=current_user.company_id).order_by(LandedCostVoucher.id.desc()).all()
     return render_template("stock/lcv_list.html", rows=rows)
+
+
+@bp.route("/landed-cost-vouchers/invoice-lines/<int:invoice_id>")
+@login_required
+def lcv_invoice_lines(invoice_id):
+    """JSON: the selected purchase invoice's lines, for the 'Get Items From
+    Purchase Receipts' live preview on the New Landed Cost Voucher form —
+    so the user sees what they're apportioning charges across before they
+    save anything."""
+    invoice = PurchaseInvoice.query.filter_by(id=invoice_id, company_id=current_user.company_id).first_or_404()
+    return jsonify({
+        "invoice_total": float(invoice.total or 0),
+        "lines": [
+            {
+                "item_code": l.item.code if l.item else "",
+                "item_name": l.item.name if l.item else "",
+                "qty": float(l.qty),
+                "rate": float(l.landed_unit_cost or l.unit_cost),
+                "amount": float(l.amount),
+            }
+            for l in invoice.lines
+        ],
+    })
 
 
 @bp.route("/landed-cost-vouchers/new", methods=["GET", "POST"])
