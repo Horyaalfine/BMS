@@ -1,0 +1,57 @@
+{% extends "shared/base.html" %}
+{% block title %}Landed Cost Voucher {{ voucher.number }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center">
+  <h3>Landed Cost Voucher {{ voucher.number }}</h3>
+  <a href="{{ url_for('stock.lcv_list') }}" class="btn btn-link">← Back</a>
+</div>
+<p class="text-secondary">
+  {{ voucher.date }} · Against
+  <a href="{{ url_for('purchase.invoice_view', invoice_id=voucher.purchase_invoice_id) }}">{{ voucher.purchase_invoice.number }}</a>
+  · Distributed by {{ (voucher.distribute_basis or "amount")|capitalize }}
+  {% if voucher.narration %} · {{ voucher.narration }}{% endif %}
+</p>
+
+{% if voucher.charges %}
+<div class="card mb-3"><div class="card-body">
+  <h5>Charges</h5>
+  <table class="table table-sm">
+    <thead><tr><th>Remarks</th><th>Supplier</th><th class="text-end">Amount</th></tr></thead>
+    <tbody>
+    {% for c in voucher.charges %}
+      <tr><td>{{ c.remarks or "" }}</td><td>{{ c.supplier.name }}</td><td class="text-end">{{ "%.2f"|format(c.amount) }}</td></tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><th colspan="2" class="text-end">Total charges</th><th class="text-end">{{ "%.2f"|format(voucher.total_charges) }}</th></tr></tfoot>
+  </table>
+</div></div>
+{% endif %}
+
+{% if voucher.allocations %}
+<div class="card"><div class="card-body">
+  <h5>Allocation</h5>
+  <table class="table table-sm">
+    <thead><tr><th>Item</th><th class="text-end">Qty</th><th class="text-end">Original amount</th><th class="text-end">Allocated charge</th><th class="text-end">Add. unit cost</th><th class="text-end">New landed unit cost</th></tr></thead>
+    <tbody>
+    {% for a in voucher.allocations %}
+      <tr>
+        <td>{{ a.item.code }} — {{ a.item.name }}</td>
+        <td class="text-end">{{ a.qty }}</td>
+        <td class="text-end">{{ "%.2f"|format(a.original_amount) }}</td>
+        <td class="text-end">{{ "%.2f"|format(a.allocated_charge) }}</td>
+        <td class="text-end">{{ "%.5f"|format(a.additional_unit_cost) }}</td>
+        <td class="text-end fw-semibold">{{ "%.5f"|format(a.new_landed_unit_cost) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div></div>
+{% else %}
+<!-- Legacy single-charge voucher, posted straight from a bank/cash account -->
+<div class="card"><div class="card-body">
+  <p><strong>Charge type:</strong> {{ voucher.charge_type or "" }}</p>
+  <p><strong>Amount:</strong> {{ "%.2f"|format(voucher.amount or 0) }}</p>
+  <p><strong>Paid from:</strong> {{ voucher.paid_from_account.name if voucher.paid_from_account else "" }}</p>
+</div></div>
+{% endif %}
+{% endblock %}

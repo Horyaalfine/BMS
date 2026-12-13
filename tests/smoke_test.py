@@ -222,12 +222,15 @@ r = post(f"/pipeline/orders/{order_id}/convert", {
 assert b"converted" in r.data.lower() or r.status_code < 400, r.data[:1500]
 print("19. Sales Order -> Sales Invoice conversion OK")
 
-# 20. Landed Cost Voucher against the original purchase invoice
+# 20. Landed Cost Voucher against the original purchase invoice — a
+#     named charge, billed to a supplier, apportioned across the items.
 lcv_html = get("/stock/landed-cost-vouchers/new").data.decode()
 pinv_id = _re.search(r'<option value="(\d+)">PI', lcv_html).group(1)
+lcv_sup_id = _re.search(r'<option value="(\d+)">SUP', lcv_html).group(1)
 r = post("/stock/landed-cost-vouchers/new", {
-    "purchase_invoice_id": pinv_id, "charge_type": "Customs duty", "amount": "20.00",
-    "paid_from_account_id": bank_id, "narration": "Customs on first container",
+    "purchase_invoice_id": pinv_id, "distribute_basis": "amount",
+    "remarks": ["Customs duty"], "charge_supplier_id": [lcv_sup_id], "charge_amount": ["20.00"],
+    "narration": "Customs on first container",
 })
 assert b"posted" in r.data.lower(), r.data[:1500]
 print("20. Landed Cost Voucher OK")
@@ -1151,5 +1154,80 @@ with app.app_context():
 r = get(f"/sales/invoices/{sinv51_id}")
 assert b"Paid in full" in r.data
 print("51f. A receipt against the invoice settles it and it drops off the Aging Debt report OK")
+
+# 52. Landed Cost Voucher v2: multiple named charges, each billed to its
+#     own supplier (a real payable, not a cash/bank payment), apportioned
+#     across a fresh purchase invoice's lines by value or by quantity,
+#     and cumulative across two vouchers against the same invoice.
+r = post("/purchase/invoices/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "item_id": [str(item4_id), str(item5_id)], "qty": ["10", "40"], "unit_cost": ["5", "2"], "vat_rate": ["0", "0"],
+})
+assert b"posted" in r.data
+with app.app_context():
+    from app.models.purchase import PurchaseInvoice as _PurchaseInvoice52
+    pinv52 = _PurchaseInvoice52.query.filter_by(company_id=fourth_id).order_by(_PurchaseInvoice52.id.desc()).first()
+    pinv52_id = pinv52.id
+    line_a52 = next(l for l in pinv52.lines if l.item_id == int(item4_id))   # qty 10, amount 50
+    line_b52 = next(l for l in pinv52.lines if l.item_id == int(item5_id))  # qty 40, amount 80
+    assert line_a52.amount == _D("50.00") and line_b52.amount == _D("80.00")
+    item4_cost_before = _Item4.query.get(int(item4_id)).cost_price
+
+with app.app_context():
+    sup5a_bal0 = _gl5.partner_balance(fourth_id, "supplier", sup5a_id)
+    sup5b_bal0 = _gl5.partner_balance(fourth_id, "supplier", sup5b_id)
+
+r = post("/stock/landed-cost-vouchers/new", {
+    "purchase_invoice_id": str(pinv52_id), "distribute_basis": "amount",
+    "remarks": ["Freight", "Commission"], "charge_supplier_id": [str(sup5a_id), str(sup5b_id)],
+    "charge_amount": ["91", "39"],  # 130 total, a clean 0.70/unit on a 130 amount basis
+})
+assert b"posted" in r.data
+with app.app_context():
+    from app.models.stock_extra import LandedCostVoucher as _LCV52
+    lcv52 = _LCV52.query.filter_by(company_id=fourth_id).order_by(_LCV52.id.desc()).first()
+    lcv52_id = lcv52.id
+    assert lcv52.total_charges == _D("130.00")
+    # 130 total / 130 amount-basis = £1 extra cost per £1 of original amount,
+    # i.e. landed_unit_cost should land exactly on 2x the original unit_cost.
+    from app.models.purchase import PurchaseInvoiceLine as _Line52
+    la52 = _Line52.query.get(line_a52.id)
+    lb52 = _Line52.query.get(line_b52.id)
+    assert la52.landed_unit_cost == _D("10.00"), la52.landed_unit_cost   # 5 + (50/130*130)/10 = 5+5=10
+    assert lb52.landed_unit_cost == _D("4.00"), lb52.landed_unit_cost    # 2 + (80/130*130)/40 = 2+2=4
+    # Each named supplier now has a real payable for their own charge —
+    # not a cash/bank payment — alongside whatever they already owed.
+    assert _gl5.partner_balance(fourth_id, "supplier", sup5a_id) == sup5a_bal0 - _D("91.00")
+    assert _gl5.partner_balance(fourth_id, "supplier", sup5b_id) == sup5b_bal0 - _D("39.00")
+    # Item master's last-known cost nudged up by its own per-unit share too.
+    assert _Item4.query.get(int(item4_id)).cost_price == item4_cost_before + _D("5.00")
+print("52a. Landed Cost Voucher books a payable per named charge supplier and raises each line's landed unit cost OK")
+
+r = get(f"/stock/landed-cost-vouchers/{lcv52_id}")
+assert b"Freight" in r.data and b"Commission" in r.data and b"130.00" in r.data
+print("52b. Landed Cost Voucher view shows its charges and per-item allocation OK")
+
+r = get(f"/purchase/invoices/{pinv52_id}")
+assert b"Apply Landed Cost" in r.data
+r = get(f"/stock/landed-cost-vouchers/new?purchase_invoice_id={pinv52_id}")
+assert f'value="{pinv52_id}" selected'.encode() in r.data
+print("52b2. Purchase Invoice links to a pre-filled Landed Cost Voucher form OK")
+
+# A second voucher against the SAME invoice, this time distributed by
+# quantity, must ADD on top of the landed_unit_cost already set above
+# rather than resetting it.
+r = post("/stock/landed-cost-vouchers/new", {
+    "purchase_invoice_id": str(pinv52_id), "distribute_basis": "qty",
+    "remarks": ["Clearing"], "charge_supplier_id": [str(sup5a_id)], "charge_amount": ["50"],
+})
+assert b"posted" in r.data
+with app.app_context():
+    from app.models.purchase import PurchaseInvoiceLine as _Line52b
+    # total qty = 50; share per item: A -> 10/50*50=10 (unit +1), B -> 40/50*50=40 (unit +1)
+    la52b = _Line52b.query.get(line_a52.id)
+    lb52b = _Line52b.query.get(line_b52.id)
+    assert la52b.landed_unit_cost == _D("11.00"), la52b.landed_unit_cost  # 10 + 1
+    assert lb52b.landed_unit_cost == _D("5.00"), lb52b.landed_unit_cost   # 4 + 1
+print("52c. A second voucher (distributed by quantity) adds cumulatively onto the existing landed unit cost OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")

@@ -13,6 +13,7 @@
     {% else %}
       <span class="badge text-bg-secondary" title="A payment or return has been recorded against this invoice">Locked</span>
     {% endif %}
+    <a href="{{ url_for('stock.lcv_new', purchase_invoice_id=invoice.id) }}" class="btn btn-outline-secondary btn-sm">Apply Landed Cost</a>
     <a href="{{ url_for('purchase.invoice_list') }}" class="btn btn-link">← Back</a>
   </div>
 </div>

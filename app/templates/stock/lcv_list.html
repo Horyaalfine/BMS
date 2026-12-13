@@ -7,10 +7,16 @@
 </div>
 <div class="card"><div class="card-body">
 <table class="table table-sm table-hover">
-  <thead><tr><th>No.</th><th>Date</th><th>Against invoice</th><th>Charge type</th><th class="text-end">Amount</th></tr></thead>
+  <thead><tr><th>No.</th><th>Date</th><th>Against invoice</th><th>Basis</th><th class="text-end">Total charges</th></tr></thead>
   <tbody>
   {% for v in rows %}
-    <tr><td>{{ v.number }}</td><td>{{ v.date }}</td><td>{{ v.purchase_invoice.number }}</td><td>{{ v.charge_type or "" }}</td><td class="text-end">{{ "%.2f"|format(v.amount) }}</td></tr>
+    <tr>
+      <td><a href="{{ url_for('stock.lcv_view', voucher_id=v.id) }}">{{ v.number }}</a></td>
+      <td>{{ v.date }}</td>
+      <td>{{ v.purchase_invoice.number }}</td>
+      <td>{{ (v.distribute_basis or "amount")|capitalize if v.charges else (v.charge_type or "") }}</td>
+      <td class="text-end">{{ "%.2f"|format(v.grand_total) }}</td>
+    </tr>
   {% else %}<tr><td colspan="5" class="text-secondary">No landed cost vouchers yet.</td></tr>{% endfor %}
   </tbody>
 </table>

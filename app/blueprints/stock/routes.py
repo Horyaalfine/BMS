@@ -5,11 +5,14 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_required, current_user
 
 from app.extensions import db
-from app.models.coa import Account, CONTROL_STOCK
-from app.models.masters import Item, StockLocation
-from app.models.purchase import PurchaseInvoice
+from app.models.coa import Account, CONTROL_STOCK, CONTROL_SUPPLIER
+from app.models.masters import Item, StockLocation, Supplier
+from app.models.purchase import PurchaseInvoice, PurchaseInvoiceLine
 from app.models.stock import StockTransfer, StockTransferLine
-from app.models.stock_extra import LandedCostVoucher, StockReconciliation, StockReconciliationLine
+from app.models.stock_extra import (
+    LandedCostVoucher, LandedCostCharge, LandedCostAllocation, AMOUNT, QTY,
+    StockReconciliation, StockReconciliationLine,
+)
 from app.models.tenant import ROLE_ADMIN, ROLE_WAREHOUSE
 from app.services import gl_service, stock_service
 from app.services.numbering import next_number
@@ -114,63 +117,111 @@ def lcv_new():
         PurchaseInvoice.query.filter_by(company_id=current_user.company_id)
         .order_by(PurchaseInvoice.id.desc()).limit(200).all()
     )
-    from app.models.coa import CONTROL_BANK, CONTROL_CASH
-    accounts = Account.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Account.code).all()
-    cash_bank = [a for a in accounts if a.control_type in (CONTROL_BANK, CONTROL_CASH)]
+    suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
+    preselect_invoice_id = request.args.get("purchase_invoice_id", type=int)
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
         purchase_invoice_id = int(request.form["purchase_invoice_id"])
-        amount = Decimal(request.form["amount"])
-        paid_from_account_id = int(request.form["paid_from_account_id"])
+        distribute_basis = request.form.get("distribute_basis") or AMOUNT
+        if distribute_basis not in (AMOUNT, QTY):
+            distribute_basis = AMOUNT
         invoice = PurchaseInvoice.query.filter_by(id=purchase_invoice_id, company_id=current_user.company_id).first_or_404()
 
-        if amount <= 0 or not invoice.lines:
-            flash("Enter a positive amount against an invoice that has line items.", "danger")
+        remarks_list = request.form.getlist("remarks")
+        supplier_ids = request.form.getlist("charge_supplier_id")
+        amounts = request.form.getlist("charge_amount")
+        charge_rows = [
+            {"remarks": r, "supplier_id": int(s), "amount": Decimal(a)}
+            for r, s, a in zip(remarks_list, supplier_ids, amounts)
+            if s and a and Decimal(a) > 0
+        ]
+
+        if not charge_rows:
+            flash("Add at least one charge with a supplier and a positive amount.", "danger")
             return redirect(url_for("stock.lcv_new"))
+        if not invoice.lines:
+            flash("The selected purchase invoice has no line items.", "danger")
+            return redirect(url_for("stock.lcv_new"))
+
+        total_charges = sum((c["amount"] for c in charge_rows), Decimal("0"))
 
         voucher = LandedCostVoucher(
             company_id=current_user.company_id,
             number=next_number(LandedCostVoucher, current_user.company_id, "landed_cost_voucher"),
             date=datetime.utcnow().date(),
             purchase_invoice_id=purchase_invoice_id,
-            charge_type=request.form.get("charge_type"),
-            amount=amount,
-            paid_from_account_id=paid_from_account_id,
+            distribute_basis=distribute_basis,
+            total_charges=total_charges,
             narration=request.form.get("narration"),
             created_by=current_user.id,
         )
         db.session.add(voucher)
         db.session.flush()
 
-        invoice_subtotal = sum((l.amount for l in invoice.lines), Decimal("0"))
+        for c in charge_rows:
+            db.session.add(LandedCostCharge(
+                voucher_id=voucher.id, remarks=c["remarks"], supplier_id=c["supplier_id"], amount=c["amount"],
+            ))
+
+        # Apportion the total charges across the invoice's lines, by value
+        # or by quantity, and capitalise the result into stock without
+        # changing quantity on hand. landed_unit_cost is cumulative, so a
+        # second voucher against the same invoice adds on top correctly.
+        if distribute_basis == QTY:
+            total_basis = sum((l.qty for l in invoice.lines), Decimal("0"))
+        else:
+            total_basis = sum((l.amount for l in invoice.lines), Decimal("0"))
+
         for l in invoice.lines:
-            share = (l.amount / invoice_subtotal * amount) if invoice_subtotal else Decimal("0")
+            basis_value = l.qty if distribute_basis == QTY else l.amount
+            share = (basis_value / total_basis * total_charges) if total_basis else Decimal("0")
+            additional_unit_cost = (share / l.qty) if l.qty else Decimal("0")
+            new_landed_unit_cost = (l.landed_unit_cost or l.unit_cost) + additional_unit_cost
+            l.landed_unit_cost = new_landed_unit_cost
+
             stock_service.adjust_stock_value(
                 current_user.company_id, l.item_id, invoice.location_id, share,
-                txn_type="landed_cost", source_id=voucher.id,
+                txn_type="landed_cost", date=voucher.date, source_id=voucher.id,
             )
-            # nudge the item's last-cost up by its per-unit share, for future sales
-            if l.qty:
-                item = Item.query.get(l.item_id)
-                item.cost_price = (item.cost_price or Decimal("0")) + (share / l.qty)
+            # nudge the item's last-known cost up by its per-unit share, for future reference
+            item = Item.query.get(l.item_id)
+            item.cost_price = (item.cost_price or Decimal("0")) + additional_unit_cost
+
+            db.session.add(LandedCostAllocation(
+                voucher_id=voucher.id, invoice_line_id=l.id, item_id=l.item_id, qty=l.qty,
+                original_amount=l.amount, allocated_charge=share,
+                additional_unit_cost=additional_unit_cost, new_landed_unit_cost=new_landed_unit_cost,
+            ))
 
         stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
-        lines = [
-            gl_service.dr(stock_acct.id, amount, memo=f"Landed cost {voucher.number}"),
-            gl_service.cr(paid_from_account_id, amount, memo=f"Landed cost {voucher.number}"),
-        ]
+        supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
+        gl_lines = [gl_service.dr(stock_acct.id, total_charges, memo=f"Landed cost {voucher.number}")]
+        for c in charge_rows:
+            gl_lines.append(gl_service.cr(
+                supplier_ctrl.id, c["amount"], partner_type="supplier", partner_id=c["supplier_id"],
+                memo=f"Landed cost {voucher.number}" + (f" — {c['remarks']}" if c["remarks"] else ""),
+            ))
         entry = gl_service.post_journal(
-            current_user.company_id, voucher.date, "landed_cost_voucher", lines,
-            narration=voucher.narration or f"Landed cost {voucher.number} ({voucher.charge_type or ''})",
+            current_user.company_id, voucher.date, "landed_cost_voucher", gl_lines,
+            narration=voucher.narration or f"Landed cost voucher {voucher.number}",
             source_id=voucher.id, created_by=current_user.id,
         )
         voucher.journal_entry_id = entry.id
         db.session.commit()
         flash(f"Landed cost voucher {voucher.number} posted.", "success")
-        return redirect(url_for("stock.lcv_list"))
+        return redirect(url_for("stock.lcv_view", voucher_id=voucher.id))
 
-    return render_template("stock/lcv_form.html", invoices=invoices, cash_bank=cash_bank)
+    return render_template(
+        "stock/lcv_form.html", invoices=invoices, suppliers=suppliers, preselect_invoice_id=preselect_invoice_id,
+    )
+
+
+@bp.route("/landed-cost-vouchers/<int:voucher_id>")
+@login_required
+def lcv_view(voucher_id):
+    voucher = LandedCostVoucher.query.filter_by(id=voucher_id, company_id=current_user.company_id).first_or_404()
+    return render_template("stock/lcv_view.html", voucher=voucher)
 
 
 # ---------------- Stock Reconciliation ----------------

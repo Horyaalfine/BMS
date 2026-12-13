@@ -20,5 +20,8 @@ from app.models.pipeline import (  # noqa
     Quotation, QuotationLine, SalesOrder, SalesOrderLine,
     ProformaInvoice, ProformaInvoiceLine, PurchaseOrder, PurchaseOrderLine,
 )
-from app.models.stock_extra import LandedCostVoucher, StockReconciliation, StockReconciliationLine  # noqa
+from app.models.stock_extra import (  # noqa
+    LandedCostVoucher, LandedCostCharge, LandedCostAllocation,
+    StockReconciliation, StockReconciliationLine,
+)
 from app.models.dc_book import DeliveryChallan, DeliveryChallanLine  # noqa
