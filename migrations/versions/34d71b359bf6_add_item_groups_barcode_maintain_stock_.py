@@ -68,10 +68,19 @@ def upgrade():
         if existing:
             group_id = existing[0]
         else:
-            result = bind.execute(
+            bind.execute(
                 item_groups.insert().values(company_id=company_id, name=name, is_active=True)
             )
-            group_id = result.inserted_primary_key[0]
+            # `item_groups` is a lightweight sa.table() construct (no primary-key
+            # metadata), so result.inserted_primary_key isn't reliable on every
+            # backend (it works via cursor.lastrowid on SQLite, but Postgres
+            # needs an explicit RETURNING-aware Table to populate it, and
+            # returns an empty tuple here instead) — select the row back instead.
+            group_id = bind.execute(
+                sa.select(item_groups.c.id).where(
+                    item_groups.c.company_id == company_id, item_groups.c.name == name
+                )
+            ).scalar_one()
         bind.execute(
             items.update()
             .where(
