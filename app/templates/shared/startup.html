@@ -45,7 +45,7 @@
           <td><input name="new_bank_name" class="form-control form-control-sm" placeholder="e.g. Barclays Current Account"></td>
           <td><input type="number" step="0.01" name="new_bank_amount" class="form-control form-control-sm"></td>
           <td><select name="new_bank_side" class="form-select form-select-sm"><option value="dr" selected>Debit</option><option value="cr">Credit</option></select></td>
-          <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()">×</button></td>
+          <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeRow(this)">×</button></td>
         </tr>
       </tbody>
     </table>
@@ -71,7 +71,7 @@
           <td><input name="new_shareholder_name" class="form-control form-control-sm" placeholder="e.g. John Doe"></td>
           <td><input type="number" step="0.01" name="new_shareholder_shares" class="form-control form-control-sm" placeholder="50"></td>
           <td><input type="number" step="0.01" name="new_shareholder_amount" class="form-control form-control-sm"></td>
-          <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()">×</button></td>
+          <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeRow(this)">×</button></td>
         </tr>
       </tbody>
     </table>
@@ -97,7 +97,7 @@
           <td><input name="new_customer_name" class="form-control form-control-sm" placeholder="e.g. ABC Traders"></td>
           <td><input name="new_customer_phone" class="form-control form-control-sm"></td>
           <td><input type="number" step="0.01" name="new_customer_amount" class="form-control form-control-sm"></td>
-          <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()">×</button></td>
+          <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeRow(this)">×</button></td>
         </tr>
       </tbody>
     </table>
@@ -123,7 +123,7 @@
           <td><input name="new_supplier_name" class="form-control form-control-sm" placeholder="e.g. China Supplier Co."></td>
           <td><input name="new_supplier_phone" class="form-control form-control-sm"></td>
           <td><input type="number" step="0.01" name="new_supplier_amount" class="form-control form-control-sm"></td>
-          <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()">×</button></td>
+          <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeRow(this)">×</button></td>
         </tr>
       </tbody>
     </table>
@@ -177,7 +177,7 @@
           </td>
           <td><input type="number" step="0.001" name="new_stock_qty" class="form-control form-control-sm"></td>
           <td><input type="number" step="0.01" name="new_stock_cost" class="form-control form-control-sm"></td>
-          <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()">×</button></td>
+          <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeRow(this)">×</button></td>
         </tr>
       </tbody>
     </table>
@@ -191,9 +191,24 @@
 <script>
 function cloneRow(tableId){
   const tbody = document.querySelector('#' + tableId + ' tbody');
+  if (!tbody.rows.length) return;
   const row = tbody.rows[0].cloneNode(true);
   row.querySelectorAll('input').forEach(i => { i.value = ''; });
   tbody.appendChild(row);
+}
+function removeRow(btn) {
+  const row = btn.closest('tr');
+  const tbody = row.closest('tbody');
+  if (tbody.rows.length > 1) {
+    row.remove();
+  } else {
+    // Never let the table go to zero rows — "+ Add another ..." clones the
+    // first row, so with none left it would silently stop working. Clear
+    // this last row back to blank instead of removing it.
+    row.querySelectorAll('input').forEach(i => { i.value = ''; });
+    const sel = row.querySelector('select');
+    if (sel) sel.selectedIndex = 0;
+  }
 }
 </script>
 {% endblock %}

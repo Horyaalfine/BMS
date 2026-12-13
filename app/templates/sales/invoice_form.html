@@ -54,7 +54,7 @@
         <td><input type="number" step="0.01" name="unit_price" class="form-control form-control-sm line-input" value="{{ row.unit_price if row else '' }}" required></td>
         <td><input type="number" step="0.01" name="vat_rate" class="form-control form-control-sm line-input" value="{{ row.vat_rate if row else default_vat }}"></td>
         <td class="text-end line-total fw-semibold">0.00</td>
-        <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove(); recalc();">×</button></td>
+        <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeLine(this)">×</button></td>
       </tr>
       {% endfor %}
     </tbody>
@@ -137,10 +137,27 @@ document.getElementById('ncSave').addEventListener('click', function () {
 const DEFAULT_VAT = "{{ default_vat }}";
 function addLine() {
   const tbody = document.querySelector('#lines tbody');
+  if (!tbody.rows.length) return;
   const row = tbody.rows[0].cloneNode(true);
   row.querySelectorAll('input').forEach(i => { if (i.name !== 'qty') i.value = i.name === 'vat_rate' ? DEFAULT_VAT : ''; else i.value = '1'; });
   row.querySelector('.line-total').textContent = '0.00';
   tbody.appendChild(row);
+  recalc();
+}
+function removeLine(btn) {
+  const tbody = document.querySelector('#lines tbody');
+  const row = btn.closest('tr');
+  if (tbody.rows.length > 1) {
+    row.remove();
+  } else {
+    // Never let the table go to zero rows — "+ Add line" clones the first
+    // row, so with none left it would silently stop working. Clear this
+    // last row back to defaults instead of removing it.
+    row.querySelectorAll('input').forEach(i => { if (i.name !== 'qty') i.value = i.name === 'vat_rate' ? DEFAULT_VAT : ''; else i.value = '1'; });
+    row.querySelector('.line-total').textContent = '0.00';
+    const sel = row.querySelector('select[name=item_id]');
+    if (sel) sel.selectedIndex = 0;
+  }
   recalc();
 }
 function recalc() {

@@ -28,7 +28,7 @@
       <tr>
         <td><select name="item_id" class="form-select form-select-sm">{% for i in items %}<option value="{{ i.id }}">{{ i.code }} — {{ i.name }}</option>{% endfor %}</select></td>
         <td><input type="number" step="0.001" name="qty" class="form-control form-control-sm" value="1" required></td>
-        <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()">×</button></td>
+        <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeLine(this)">×</button></td>
       </tr>
     </tbody>
   </table>
@@ -40,9 +40,24 @@
 <script>
 function addLine(){
   const tbody = document.querySelector('#lines tbody');
+  if (!tbody.rows.length) return;
   const row = tbody.rows[0].cloneNode(true);
   row.querySelectorAll('input').forEach(i => { i.value = '1'; });
   tbody.appendChild(row);
+}
+function removeLine(btn) {
+  const tbody = document.querySelector('#lines tbody');
+  const row = btn.closest('tr');
+  if (tbody.rows.length > 1) {
+    row.remove();
+  } else {
+    // Never let the table go to zero rows — "+ Add line" clones the first
+    // row, so with none left it would silently stop working. Clear this
+    // last row back to defaults instead of removing it.
+    row.querySelectorAll('input').forEach(i => { i.value = '1'; });
+    const sel = row.querySelector('select[name=item_id]');
+    if (sel) sel.selectedIndex = 0;
+  }
 }
 </script>
 {% endblock %}

@@ -1398,4 +1398,38 @@ assert by_code[item4_code]["qty"] == 10.0 and by_code[item4_code]["amount"] == 5
 assert by_code[item5_code]["qty"] == 40.0 and by_code[item5_code]["amount"] == 80.0
 print("54b. Invoice-lines JSON endpoint returns qty/rate/amount per line for the preview table OK")
 
+# 55. Regression guard: every transaction-line form's delete ("x") button
+#     must route through a removeLine()/removeRow()/removeCharge() guard
+#     rather than a bare "this.closest('tr').remove()" — the bare version
+#     lets the user empty the lines table entirely, after which "+ Add
+#     line" (which clones tbody.rows[0]) silently stops working until the
+#     page is reloaded.
+_BARE_REMOVE = b"this.closest('tr').remove()"
+for form_url, label in [
+    ("/purchase/invoices/new", "Purchase Invoice"),
+    ("/sales/invoices/new", "Sales Invoice"),
+    ("/sales/returns/new", "Sales Return"),
+    ("/sales/proformas/new", "Proforma Invoice"),
+    ("/pipeline/orders/new", "Sales Order"),
+    ("/pipeline/quotations/new", "Quotation"),
+    ("/purchase/returns/new", "Purchase Return"),
+    ("/purchase/orders/new", "Purchase Order"),
+    ("/general/journals/new", "Journal Entry"),
+    ("/general/dc-book/new", "Delivery Challan"),
+    ("/stock/transfers/new", "Stock Transfer"),
+    ("/stock/landed-cost-vouchers/new", "Landed Cost Voucher"),
+]:
+    r = get(form_url)
+    assert r.status_code == 200, (form_url, r.status_code)
+    assert _BARE_REMOVE not in r.data, f"{label} ({form_url}) still has an unguarded delete button"
+    assert (b"removeLine(this)" in r.data or b"removeCharge(this)" in r.data), \
+        f"{label} ({form_url}) has no removeLine/removeCharge guard"
+print("55a. Every line-item form's delete button is guarded against emptying the table OK")
+
+r = get("/setup/startup")
+assert r.status_code == 200, r.status_code
+assert _BARE_REMOVE not in r.data
+assert b"removeRow(this)" in r.data
+print("55b. Startup/Opening-Balances wizard's delete buttons are guarded too OK")
+
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")

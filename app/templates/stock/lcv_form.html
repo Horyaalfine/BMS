@@ -59,7 +59,7 @@
           </select>
         </td>
         <td><input type="number" step="0.01" name="charge_amount" class="form-control form-control-sm charge-input"></td>
-        <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove(); recalcAllocation();">×</button></td>
+        <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeCharge(this)">×</button></td>
       </tr>
     </tbody>
     <tfoot>
@@ -94,11 +94,26 @@ let invoiceTotal = 0;
 
 function addCharge() {
   const tbody = document.querySelector('#charges tbody');
+  if (!tbody.rows.length) return;
   const row = tbody.rows[0].cloneNode(true);
   row.querySelectorAll('input').forEach(i => i.value = '');
   row.querySelector('select').value = '';
   tbody.appendChild(row);
   bindCharge(row);
+}
+function removeCharge(btn) {
+  const tbody = document.querySelector('#charges tbody');
+  const row = btn.closest('tr');
+  if (tbody.rows.length > 1) {
+    row.remove();
+  } else {
+    // Never let the table go to zero rows — "+ Add charge" clones the first
+    // row, so with none left it would silently stop working. Clear this
+    // last row back to defaults instead of removing it.
+    row.querySelectorAll('input').forEach(i => i.value = '');
+    row.querySelector('select').value = '';
+  }
+  recalcAllocation();
 }
 function bindCharge(row) {
   row.querySelector('.charge-input').addEventListener('input', recalcAllocation);
