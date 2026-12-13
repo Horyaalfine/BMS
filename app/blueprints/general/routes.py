@@ -285,7 +285,7 @@ def dc_list():
 @login_required
 def dc_new():
     customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
-    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
     locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
 
     if request.method == "POST":

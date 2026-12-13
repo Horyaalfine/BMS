@@ -6,7 +6,10 @@ from decimal import Decimal, InvalidOperation
 
 from app.extensions import db
 from app.models.coa import Account, CONTROL_BANK, CONTROL_CASH, CONTROL_DEPOSITOR, CONTROL_SHAREHOLDER
-from app.models.masters import Item, ItemGroup, Customer, Supplier, Depositor, Shareholder, StockLocation
+from app.models.masters import (
+    Item, ItemGroup, ItemAttribute, ItemAttributeValue, ItemTemplateAttribute, ItemVariantAttribute,
+    Customer, Supplier, Depositor, Shareholder, StockLocation,
+)
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES, ROLE_WAREHOUSE
 from app.services import gl_service
 from app.services.gl_service import partner_balance
@@ -98,6 +101,59 @@ def _active_item_groups():
     return ItemGroup.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(ItemGroup.name).all()
 
 
+# ---------- Item Attributes (for "Create Variant") ----------
+@bp.route("/item-attributes", methods=["GET", "POST"])
+@login_required
+def item_attributes():
+    if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
+        name = request.form.get("name", "").strip()
+        values_raw = request.form.get("values", "")
+        values = [v.strip() for v in values_raw.split(",") if v.strip()]
+        if not name:
+            flash("Attribute name is required.", "danger")
+        elif not values:
+            flash("Enter at least one value (comma separated), e.g. Red, Blue, Green.", "danger")
+        else:
+            attr = ItemAttribute.query.filter_by(company_id=current_user.company_id, name=name).first()
+            if not attr:
+                attr = ItemAttribute(company_id=current_user.company_id, name=name)
+                db.session.add(attr)
+                db.session.flush()
+            existing_values = {v.value.lower() for v in attr.values}
+            added = 0
+            for v in values:
+                if v.lower() not in existing_values:
+                    db.session.add(ItemAttributeValue(attribute_id=attr.id, value=v))
+                    existing_values.add(v.lower())
+                    added += 1
+            db.session.commit()
+            flash(f"{attr.name}: {added} value(s) added." if added else f"{attr.name}: no new values (already present).", "success")
+        return redirect(url_for("masters.item_attributes"))
+
+    rows = ItemAttribute.query.filter_by(company_id=current_user.company_id).order_by(ItemAttribute.name).all()
+    return render_template("masters/item_attributes.html", rows=rows)
+
+
+def _active_item_attributes():
+    return ItemAttribute.query.filter_by(company_id=current_user.company_id).order_by(ItemAttribute.name).all()
+
+
+def _save_template_attributes(item):
+    """Read 'template_attribute_ids' checkboxes from the posted form and
+    (re)set the given template item's ItemTemplateAttribute rows."""
+    ItemTemplateAttribute.query.filter_by(item_id=item.id).delete()
+    attribute_ids = request.form.getlist("template_attribute_ids", type=int)
+    valid_ids = {
+        a.id for a in ItemAttribute.query.filter(
+            ItemAttribute.company_id == current_user.company_id, ItemAttribute.id.in_(attribute_ids)
+        ).all()
+    } if attribute_ids else set()
+    for attribute_id in valid_ids:
+        db.session.add(ItemTemplateAttribute(item_id=item.id, attribute_id=attribute_id))
+    return valid_ids
+
+
 # ---------- Items ----------
 @bp.route("/items", methods=["GET", "POST"])
 @login_required
@@ -105,13 +161,20 @@ def items():
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
         item_group_id = request.form.get("item_group_id", type=int)
+        has_variants = bool(request.form.get("has_variants"))
+        error = None
         if not item_group_id:
-            flash("Item Group is required.", "danger")
+            error = "Item Group is required."
+        elif has_variants and not request.form.getlist("template_attribute_ids"):
+            error = "Pick at least one attribute (e.g. Colour, Size) for a template item with variants."
+        if error:
+            flash(error, "danger")
             rows = Item.query.filter_by(company_id=current_user.company_id).order_by(Item.code).all()
             return render_template(
                 "masters/items.html", rows=rows,
                 next_code=_next_code(Item, current_user.company_id, "ITM"),
                 item_groups=_active_item_groups(),
+                item_attributes=_active_item_attributes(),
             )
         code = request.form.get("code") or _next_code(Item, current_user.company_id, "ITM")
         item = Item(
@@ -122,12 +185,16 @@ def items():
             item_group_id=item_group_id,
             barcode=request.form.get("barcode") or None,
             maintain_stock=bool(request.form.get("maintain_stock")),
+            has_variants=has_variants,
             cost_price=request.form.get("cost_price") or 0,
             sale_price=request.form.get("sale_price") or 0,
             reorder_level=request.form.get("reorder_level") or 0,
             is_vatable=bool(request.form.get("is_vatable")),
         )
         db.session.add(item)
+        db.session.flush()
+        if has_variants:
+            _save_template_attributes(item)
         db.session.commit()
         flash("Item saved.", "success")
         return redirect(url_for("masters.items"))
@@ -137,6 +204,7 @@ def items():
         "masters/items.html", rows=rows,
         next_code=_next_code(Item, current_user.company_id, "ITM"),
         item_groups=_active_item_groups(),
+        item_attributes=_active_item_attributes(),
     )
 
 
@@ -194,9 +262,19 @@ def item_edit(item_id):
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
         item_group_id = request.form.get("item_group_id", type=int)
+        # A variant item can't itself become a "has variants" template.
+        has_variants = bool(request.form.get("has_variants")) if not item.variant_of_id else False
+        error = None
         if not item_group_id:
-            flash("Item Group is required.", "danger")
-            return render_template("masters/item_edit.html", item=item, item_groups=_active_item_groups())
+            error = "Item Group is required."
+        elif has_variants and not request.form.getlist("template_attribute_ids"):
+            error = "Pick at least one attribute (e.g. Colour, Size) for a template item with variants."
+        if error:
+            flash(error, "danger")
+            return render_template(
+                "masters/item_edit.html", item=item,
+                item_groups=_active_item_groups(), item_attributes=_active_item_attributes(),
+            )
         item.code = request.form.get("code") or item.code
         item.name = request.form.get("name", "").strip() or item.name
         item.unit = request.form.get("unit", "pcs")
@@ -207,15 +285,103 @@ def item_edit(item_id):
         item.sale_price = request.form.get("sale_price") or 0
         item.reorder_level = request.form.get("reorder_level") or 0
         item.is_vatable = bool(request.form.get("is_vatable"))
+        if not item.variant_of_id:
+            item.has_variants = has_variants
+            if has_variants:
+                _save_template_attributes(item)
+            else:
+                ItemTemplateAttribute.query.filter_by(item_id=item.id).delete()
         db.session.commit()
         flash("Item updated.", "success")
         return redirect(url_for("masters.items"))
 
-    return render_template("masters/item_edit.html", item=item, item_groups=_active_item_groups())
+    return render_template(
+        "masters/item_edit.html", item=item,
+        item_groups=_active_item_groups(), item_attributes=_active_item_attributes(),
+    )
+
+
+@bp.route("/items/<int:item_id>/variants/new", methods=["GET", "POST"])
+@login_required
+def item_variant_new(item_id):
+    """'Create Variant' — generate a real, independently-stocked Item from a
+    'has_variants' template plus one chosen value per template attribute
+    (e.g. Colour=Red, Size=Medium), as in ERPNext's Item variant flow."""
+    template = Item.query.filter_by(id=item_id, company_id=current_user.company_id).first_or_404()
+    if not template.has_variants:
+        flash(f"{template.code} — {template.name} is not a template item (tick 'Has Variants' on it first).", "danger")
+        return redirect(url_for("masters.items"))
+
+    template_attrs = (
+        ItemTemplateAttribute.query.filter_by(item_id=template.id)
+        .join(ItemAttribute).order_by(ItemAttribute.name).all()
+    )
+
+    if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
+        chosen = {}  # attribute_id -> value_id
+        missing = []
+        for ta in template_attrs:
+            value_id = request.form.get(f"value_{ta.attribute_id}", type=int)
+            if not value_id:
+                missing.append(ta.attribute.name)
+            else:
+                chosen[ta.attribute_id] = value_id
+        if missing:
+            flash(f"Choose a value for: {', '.join(missing)}.", "danger")
+            return render_template("masters/item_variant_new.html", template=template, template_attrs=template_attrs)
+
+        # Reject an exact duplicate combination — ERPNext does the same
+        # ("Item Variant already exists").
+        existing_variants = Item.query.filter_by(company_id=current_user.company_id, variant_of_id=template.id).all()
+        for v in existing_variants:
+            v_values = {va.attribute_id: va.value_id for va in v.variant_attributes}
+            if v_values == chosen:
+                flash(f"A variant with this exact combination already exists: {v.code} — {v.name}.", "danger")
+                return render_template("masters/item_variant_new.html", template=template, template_attrs=template_attrs)
+
+        values_by_attr = {v.id: v for v in ItemAttributeValue.query.filter(ItemAttributeValue.id.in_(chosen.values())).all()}
+        ordered_values = [values_by_attr[chosen[ta.attribute_id]] for ta in template_attrs]
+        suffix_name = ", ".join(f"{ta.attribute.name}: {values_by_attr[chosen[ta.attribute_id]].value}" for ta in template_attrs)
+        suffix_code = "-".join(v.value[:3].upper() for v in ordered_values)
+
+        name = request.form.get("name", "").strip() or f"{template.name} - {suffix_name}"
+        code = request.form.get("code", "").strip() or f"{template.code}-{suffix_code}"
+        base_code = code
+        bump = 2
+        while Item.query.filter_by(company_id=current_user.company_id, code=code).first():
+            code = f"{base_code}-{bump}"
+            bump += 1
+
+        variant = Item(
+            company_id=current_user.company_id,
+            code=code,
+            name=name,
+            unit=template.unit,
+            item_group_id=template.item_group_id,
+            barcode=request.form.get("barcode") or None,
+            maintain_stock=template.maintain_stock,
+            has_variants=False,
+            variant_of_id=template.id,
+            cost_price=request.form.get("cost_price") or template.cost_price,
+            sale_price=request.form.get("sale_price") or template.sale_price,
+            reorder_level=template.reorder_level,
+            is_vatable=template.is_vatable,
+        )
+        db.session.add(variant)
+        db.session.flush()
+        for attribute_id, value_id in chosen.items():
+            db.session.add(ItemVariantAttribute(item_id=variant.id, attribute_id=attribute_id, value_id=value_id))
+        db.session.commit()
+        flash(f"Variant created: {variant.code} — {variant.name}.", "success")
+        return redirect(url_for("masters.items"))
+
+    return render_template("masters/item_variant_new.html", template=template, template_attrs=template_attrs)
 
 
 def _item_in_use(item_id):
-    """True if this item is referenced by any transaction line/stock record."""
+    """True if this item is referenced by any transaction line/stock record,
+    or (for a template item) already has variants created from it."""
     from app.models.purchase import PurchaseInvoiceLine
     from app.models.sales import SalesInvoiceLine
     from app.models.stock_extra import StockReconciliationLine
@@ -231,6 +397,8 @@ def _item_in_use(item_id):
     ):
         if model.query.filter_by(item_id=item_id).first():
             return True
+    if Item.query.filter_by(variant_of_id=item_id).first():
+        return True
     return False
 
 

@@ -29,7 +29,7 @@ def quotation_list():
 @login_required
 def quotation_new():
     customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
-    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_SALES)
@@ -133,7 +133,7 @@ def order_list():
 @login_required
 def order_new():
     customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
-    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_SALES)

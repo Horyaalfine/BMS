@@ -58,7 +58,7 @@ def invoice_list():
 @login_required
 def invoice_new():
     suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
-    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
     locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
 
     if request.method == "POST":
@@ -182,7 +182,7 @@ def invoice_edit(invoice_id):
         return redirect(url_for("purchase.invoice_view", invoice_id=invoice.id))
 
     suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
-    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
     locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
 
     if request.method == "POST":
@@ -403,7 +403,7 @@ def return_list():
 @login_required
 def return_new():
     suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
-    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
     locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
     invoices = (
         PurchaseInvoice.query.filter_by(company_id=current_user.company_id, status=POSTED)
@@ -502,7 +502,7 @@ def order_list():
 @login_required
 def order_new():
     suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
-    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)

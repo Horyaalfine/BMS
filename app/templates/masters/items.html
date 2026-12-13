@@ -30,6 +30,21 @@
           <input type="checkbox" name="is_vatable" class="form-check-input" id="newItemVatable" checked>
           <label class="form-check-label small" for="newItemVatable">VATable</label>
         </div>
+        <div class="mb-2 form-check">
+          <input type="checkbox" name="has_variants" class="form-check-input" id="newItemHasVariants" onchange="document.getElementById('newItemAttrBlock').classList.toggle('d-none', !this.checked)">
+          <label class="form-check-label small" for="newItemHasVariants">Has Variants (this is a template — create actual stock items from it via "Create Variant")</label>
+        </div>
+        <div id="newItemAttrBlock" class="mb-2 d-none border rounded p-2">
+          <div class="form-label small mb-1">Attributes this template varies by</div>
+          {% for a in item_attributes %}
+            <div class="form-check">
+              <input type="checkbox" name="template_attribute_ids" value="{{ a.id }}" class="form-check-input" id="newItemAttr{{ a.id }}">
+              <label class="form-check-label small" for="newItemAttr{{ a.id }}">{{ a.name }} <span class="text-secondary">({{ a.values|map(attribute="value")|join(", ") }})</span></label>
+            </div>
+          {% else %}
+            <div class="form-text text-danger">No attributes yet — <a href="{{ url_for('masters.item_attributes') }}">add some</a> first (e.g. Colour, Size).</div>
+          {% endfor %}
+        </div>
         <button class="btn btn-primary btn-sm w-100">Add item</button>
       </form>
     </div></div>
@@ -37,7 +52,7 @@
   <div class="col-md-8">
     <div class="card"><div class="card-body">
       <table class="table table-sm">
-        <thead><tr><th>Code</th><th>Name</th><th>Unit</th><th>Item Group</th><th>Barcode</th><th class="text-end">Cost</th><th class="text-end">Sale</th><th>VAT</th><th>Stock</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Code</th><th>Name</th><th>Unit</th><th>Item Group</th><th>Barcode</th><th class="text-end">Cost</th><th class="text-end">Sale</th><th>VAT</th><th>Stock</th><th>Variants</th><th>Status</th><th></th></tr></thead>
         <tbody>
         {% for i in rows %}
           <tr class="{{ 'text-secondary' if not i.is_active }}">
@@ -45,9 +60,16 @@
             <td class="text-end">{{ "%.2f"|format(i.cost_price) }}</td><td class="text-end">{{ "%.2f"|format(i.sale_price) }}</td>
             <td>{% if i.is_vatable %}<span class="badge bg-info text-dark">VATable</span>{% else %}<span class="badge bg-light text-dark border">No VAT</span>{% endif %}</td>
             <td>{% if i.maintain_stock %}<span class="badge bg-primary">Stock</span>{% else %}<span class="badge bg-light text-dark border">Service</span>{% endif %}</td>
+            <td>
+              {% if i.has_variants %}<span class="badge bg-warning text-dark">Template ({{ i.template_attributes|map(attribute="attribute")|map(attribute="name")|join(", ") }})</span>
+              {% elif i.variant_of %}<span class="badge bg-light text-dark border">Variant of {{ i.variant_of.code }}</span>
+                <div class="small text-secondary">{% for va in i.variant_attributes %}{{ va.attribute.name }}: {{ va.value.value }}{{ ", " if not loop.last }}{% endfor %}</div>
+              {% endif %}
+            </td>
             <td>{% if i.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-secondary">Inactive</span>{% endif %}</td>
             <td class="text-nowrap">
               <a href="{{ url_for('masters.item_edit', item_id=i.id) }}" class="btn btn-outline-secondary btn-sm">Edit</a>
+              {% if i.has_variants %}<a href="{{ url_for('masters.item_variant_new', item_id=i.id) }}" class="btn btn-outline-primary btn-sm">Create Variant</a>{% endif %}
               <form method="post" action="{{ url_for('masters.item_toggle_active', item_id=i.id) }}" class="d-inline">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button class="btn btn-outline-secondary btn-sm">{{ "Deactivate" if i.is_active else "Activate" }}</button>
@@ -58,7 +80,7 @@
               </form>
             </td>
           </tr>
-        {% else %}<tr><td colspan="11" class="text-secondary">No items yet.</td></tr>{% endfor %}
+        {% else %}<tr><td colspan="12" class="text-secondary">No items yet.</td></tr>{% endfor %}
         </tbody>
       </table>
     </div></div>

@@ -62,7 +62,7 @@ def invoice_list():
 @login_required
 def invoice_new():
     customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
-    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
     locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
     cash_bank = Account.query.filter(
         Account.company_id == current_user.company_id,
@@ -192,7 +192,7 @@ def invoice_edit(invoice_id):
         return redirect(url_for("sales.invoice_view", invoice_id=invoice.id))
 
     customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
-    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
     locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
     cash_bank = Account.query.filter(
         Account.company_id == current_user.company_id,
@@ -408,7 +408,7 @@ def return_list():
 @login_required
 def return_new():
     customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
-    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
     locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
     invoices = (
         SalesInvoice.query.filter_by(company_id=current_user.company_id, status=POSTED)
@@ -520,7 +520,7 @@ def proforma_list():
 @login_required
 def proforma_new():
     customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
-    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_SALES)

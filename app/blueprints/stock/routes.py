@@ -51,7 +51,7 @@ def transfer_list():
 @bp.route("/transfers/new", methods=["GET", "POST"])
 @login_required
 def transfer_new():
-    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
     locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
 
     if request.method == "POST":
@@ -235,7 +235,7 @@ def recon_list():
 @bp.route("/reconciliations/new", methods=["GET", "POST"])
 @login_required
 def recon_new():
-    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Item.name).all()
+    items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
     locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
     selected_location_id = request.args.get("location_id", type=int)
     current_qty = {}

@@ -62,6 +62,78 @@ class ItemGroup(db.Model):
     )
 
 
+class ItemAttribute(db.Model):
+    """Item Attribute master (e.g. 'Colour', 'Size') — the set of
+    attributes a template item can vary by, as in ERPNext's Item Attribute
+    list used by 'Create Variant'."""
+
+    __tablename__ = "item_attributes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    name = db.Column(db.String(60), nullable=False)
+
+    values = db.relationship(
+        "ItemAttributeValue", backref="attribute", cascade="all, delete-orphan",
+        order_by="ItemAttributeValue.value",
+    )
+
+    __table_args__ = (
+        db.UniqueConstraint("company_id", "name", name="uq_item_attribute_company_name"),
+    )
+
+
+class ItemAttributeValue(db.Model):
+    """One allowed value of an Item Attribute, e.g. 'Red' under 'Colour'."""
+
+    __tablename__ = "item_attribute_values"
+
+    id = db.Column(db.Integer, primary_key=True)
+    attribute_id = db.Column(db.Integer, db.ForeignKey("item_attributes.id"), nullable=False)
+    value = db.Column(db.String(60), nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("attribute_id", "value", name="uq_item_attribute_value"),
+    )
+
+
+class ItemTemplateAttribute(db.Model):
+    """Which attributes a 'has_variants' template item varies by. One row
+    per attribute the template uses (e.g. a T-shirt template using Colour
+    and Size); variants of that template each pick one value per attribute."""
+
+    __tablename__ = "item_template_attributes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    item_id = db.Column(db.Integer, db.ForeignKey("items.id"), nullable=False)  # the template item
+    attribute_id = db.Column(db.Integer, db.ForeignKey("item_attributes.id"), nullable=False)
+
+    attribute = db.relationship("ItemAttribute")
+
+    __table_args__ = (
+        db.UniqueConstraint("item_id", "attribute_id", name="uq_item_template_attribute"),
+    )
+
+
+class ItemVariantAttribute(db.Model):
+    """The specific attribute=value combination that defines one variant
+    item, e.g. this variant's Colour=Red, Size=Medium."""
+
+    __tablename__ = "item_variant_attributes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    item_id = db.Column(db.Integer, db.ForeignKey("items.id"), nullable=False)  # the variant item
+    attribute_id = db.Column(db.Integer, db.ForeignKey("item_attributes.id"), nullable=False)
+    value_id = db.Column(db.Integer, db.ForeignKey("item_attribute_values.id"), nullable=False)
+
+    attribute = db.relationship("ItemAttribute")
+    value = db.relationship("ItemAttributeValue")
+
+    __table_args__ = (
+        db.UniqueConstraint("item_id", "attribute_id", name="uq_item_variant_attribute"),
+    )
+
+
 class Item(db.Model):
     __tablename__ = "items"
 
@@ -74,6 +146,8 @@ class Item(db.Model):
     item_group_id = db.Column(db.Integer, db.ForeignKey("item_groups.id"), nullable=True)
     barcode = db.Column(db.String(64))
     maintain_stock = db.Column(db.Boolean, nullable=False, default=True, server_default=db.text("true"))
+    has_variants = db.Column(db.Boolean, nullable=False, default=False, server_default=db.text("false"))
+    variant_of_id = db.Column(db.Integer, db.ForeignKey("items.id"), nullable=True)
     cost_price = db.Column(db.Numeric(18, 2), default=0)  # last/average cost, base currency
     sale_price = db.Column(db.Numeric(18, 2), default=0)
     reorder_level = db.Column(db.Numeric(18, 2), default=0)
@@ -81,6 +155,15 @@ class Item(db.Model):
     is_vatable = db.Column(db.Boolean, nullable=False, default=True)  # some items carry no VAT
 
     item_group = db.relationship("ItemGroup")
+    variant_of = db.relationship("Item", remote_side=[id])
+    template_attributes = db.relationship(
+        "ItemTemplateAttribute", cascade="all, delete-orphan",
+        primaryjoin="Item.id == ItemTemplateAttribute.item_id",
+    )
+    variant_attributes = db.relationship(
+        "ItemVariantAttribute", cascade="all, delete-orphan",
+        primaryjoin="Item.id == ItemVariantAttribute.item_id",
+    )
 
     __table_args__ = (
         db.UniqueConstraint("company_id", "code", name="uq_item_company_code"),

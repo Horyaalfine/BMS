@@ -1,0 +1,35 @@
+{% extends "shared/base.html" %}
+{% block title %}Item Attributes{% endblock %}
+{% block content %}
+<h3 class="mb-3">Item Attributes</h3>
+<p class="text-secondary small">Attributes (e.g. Colour, Size) and their allowed values, used to generate variants from a template item via "Create Variant".</p>
+<div class="row g-3">
+  <div class="col-md-4">
+    <div class="card"><div class="card-body">
+      <h6>New attribute / add values</h6>
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-2"><label class="form-label small">Name</label><input name="name" class="form-control form-control-sm" placeholder="e.g. Colour" required></div>
+        <div class="mb-2"><label class="form-label small">Values (comma separated)</label><input name="values" class="form-control form-control-sm" placeholder="e.g. Red, Blue, Green" required></div>
+        <div class="form-text small mb-2">If the attribute already exists, any new values are added to it.</div>
+        <button class="btn btn-primary btn-sm w-100">Save</button>
+      </form>
+    </div></div>
+  </div>
+  <div class="col-md-8">
+    <div class="card"><div class="card-body">
+      <table class="table table-sm">
+        <thead><tr><th>Attribute</th><th>Values</th></tr></thead>
+        <tbody>
+        {% for a in rows %}
+          <tr>
+            <td>{{ a.name }}</td>
+            <td>{% for v in a.values %}<span class="badge bg-light text-dark border me-1">{{ v.value }}</span>{% endfor %}</td>
+          </tr>
+        {% else %}<tr><td colspan="2" class="text-secondary">No attributes yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

@@ -29,6 +29,29 @@
           <input type="checkbox" name="is_vatable" class="form-check-input" id="editItemVatable" {{ "checked" if item.is_vatable }}>
           <label class="form-check-label small" for="editItemVatable">VATable</label>
         </div>
+        {% if item.variant_of %}
+          <div class="mb-2 alert alert-light border py-2 small">
+            Variant of <a href="{{ url_for('masters.item_edit', item_id=item.variant_of.id) }}">{{ item.variant_of.code }} — {{ item.variant_of.name }}</a>
+            — {% for va in item.variant_attributes %}{{ va.attribute.name }}: {{ va.value.value }}{{ ", " if not loop.last }}{% endfor %}
+          </div>
+        {% else %}
+          <div class="mb-2 form-check">
+            <input type="checkbox" name="has_variants" class="form-check-input" id="editItemHasVariants" {{ "checked" if item.has_variants }} onchange="document.getElementById('editItemAttrBlock').classList.toggle('d-none', !this.checked)">
+            <label class="form-check-label small" for="editItemHasVariants">Has Variants (this is a template — create actual stock items from it via "Create Variant")</label>
+          </div>
+          <div id="editItemAttrBlock" class="mb-2 border rounded p-2 {{ 'd-none' if not item.has_variants }}">
+            <div class="form-label small mb-1">Attributes this template varies by</div>
+            {% set chosen_ids = item.template_attributes|map(attribute="attribute_id")|list %}
+            {% for a in item_attributes %}
+              <div class="form-check">
+                <input type="checkbox" name="template_attribute_ids" value="{{ a.id }}" class="form-check-input" id="editItemAttr{{ a.id }}" {{ "checked" if a.id in chosen_ids }}>
+                <label class="form-check-label small" for="editItemAttr{{ a.id }}">{{ a.name }} <span class="text-secondary">({{ a.values|map(attribute="value")|join(", ") }})</span></label>
+              </div>
+            {% else %}
+              <div class="form-text text-danger">No attributes yet — <a href="{{ url_for('masters.item_attributes') }}">add some</a> first (e.g. Colour, Size).</div>
+            {% endfor %}
+          </div>
+        {% endif %}
         <button class="btn btn-primary btn-sm w-100">Save changes</button>
         <a href="{{ url_for('masters.items') }}" class="btn btn-link btn-sm w-100">Cancel</a>
       </form>

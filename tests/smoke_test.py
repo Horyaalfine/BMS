@@ -1258,4 +1258,120 @@ with app.app_context():
     assert lb52b.landed_unit_cost == _D("5.00"), lb52b.landed_unit_cost   # 4 + 1
 print("52c. A second voucher (distributed by quantity) adds cumulatively onto the existing landed unit cost OK")
 
+# 53. "Create Variant" — Item Attributes master + generating real variant
+#     items from a 'has_variants' template item, matching the ERPNext flow
+#     shown in the reference video/screenshot.
+r = post("/masters/item-attributes", {"name": "Colour", "values": "Red, Blue, Green"})
+assert b"Colour" in r.data and b"Red" in r.data and b"Blue" in r.data
+r = post("/masters/item-attributes", {"name": "Size", "values": "Small, Medium, Large"})
+assert b"Size" in r.data and b"Medium" in r.data
+# Posting the same attribute again with one new value merges into it rather
+# than erroring as a duplicate, and skips values already present.
+r = post("/masters/item-attributes", {"name": "Colour", "values": "Red, Black"})
+assert b"1 value(s) added" in r.data
+print("53a. Item Attributes created (and mergeable) OK")
+
+with app.app_context():
+    from app.models.masters import (
+        ItemAttribute as _Attr53, ItemAttributeValue as _AttrVal53, Item as _Item53,
+    )
+    colour = _Attr53.query.filter_by(company_id=fourth_id, name="Colour").first()
+    size = _Attr53.query.filter_by(company_id=fourth_id, name="Size").first()
+    colour_id, size_id = colour.id, size.id
+    red_id = _AttrVal53.query.filter_by(attribute_id=colour_id, value="Red").first().id
+    blue_id = _AttrVal53.query.filter_by(attribute_id=colour_id, value="Blue").first().id
+    medium_id = _AttrVal53.query.filter_by(attribute_id=size_id, value="Medium").first().id
+    large_id = _AttrVal53.query.filter_by(attribute_id=size_id, value="Large").first().id
+
+# 53b. Has Variants requires at least one attribute to be picked.
+r = post("/masters/items", {
+    "code": "TSHIRT", "name": "T-Shirt", "unit": "pcs", "item_group_id": ig4_id,
+    "cost_price": "8.00", "sale_price": "15.00", "has_variants": "on",
+})
+assert b"Pick at least one attribute" in r.data
+with app.app_context():
+    assert _Item53.query.filter_by(code="TSHIRT", company_id=fourth_id).first() is None
+print("53b. Has Variants without any chosen attribute is rejected OK")
+
+r = post("/masters/items", {
+    "code": "TSHIRT", "name": "T-Shirt", "unit": "pcs", "item_group_id": ig4_id,
+    "cost_price": "8.00", "sale_price": "15.00", "has_variants": "on",
+    "template_attribute_ids": [str(colour_id), str(size_id)],
+})
+assert b"T-Shirt" in r.data and b"Template" in r.data
+with app.app_context():
+    tshirt = _Item53.query.filter_by(code="TSHIRT", company_id=fourth_id).first()
+    assert tshirt.has_variants is True
+    tshirt_id = tshirt.id
+    assert {ta.attribute_id for ta in tshirt.template_attributes} == {colour_id, size_id}
+print("53c. Template item (Has Variants) created with Colour + Size attributes OK")
+
+r = get(f"/masters/items/{tshirt_id}/variants/new")
+assert b"Colour" in r.data and b"Size" in r.data
+print("53d. Create Variant form shows a dropdown per template attribute OK")
+
+r = post(f"/masters/items/{tshirt_id}/variants/new", {
+    f"value_{colour_id}": str(red_id), f"value_{size_id}": str(medium_id),
+})
+assert b"Variant created" in r.data and b"TSHIRT-RED-MED" in r.data
+with app.app_context():
+    variant1 = _Item53.query.filter_by(code="TSHIRT-RED-MED", company_id=fourth_id).first()
+    assert variant1.variant_of_id == tshirt_id
+    assert variant1.has_variants is False
+    assert str(variant1.cost_price) == "8.00" and str(variant1.sale_price) == "15.00"  # inherited from template
+    assert variant1.item_group_id == int(ig4_id)  # inherited from template
+    vals = {va.attribute_id: va.value_id for va in variant1.variant_attributes}
+    assert vals == {colour_id: red_id, size_id: medium_id}
+print("53e. Variant created, inheriting template defaults, with its own attribute-value combination OK")
+
+# The exact same combination can't be created twice.
+r = post(f"/masters/items/{tshirt_id}/variants/new", {
+    f"value_{colour_id}": str(red_id), f"value_{size_id}": str(medium_id),
+})
+assert b"already exists" in r.data
+print("53f. Creating the same attribute combination twice is rejected OK")
+
+# A different combination is fine.
+r = post(f"/masters/items/{tshirt_id}/variants/new", {
+    f"value_{colour_id}": str(blue_id), f"value_{size_id}": str(large_id),
+})
+assert b"Variant created" in r.data and b"TSHIRT-BLU-LAR" in r.data
+print("53g. A different attribute combination creates a second, distinct variant OK")
+
+r = get("/masters/items")
+assert b"Template (Colour, Size)" in r.data
+assert b"Variant of TSHIRT" in r.data
+assert b"Create Variant" in r.data
+print("53h. Item Master list shows template/variant badges and a Create Variant action OK")
+
+# Template items aren't directly transactable — only their variants are —
+# matching how ERPNext excludes a variant template from stock entries.
+r = get("/purchase/invoices/new")
+html53 = r.data.decode()
+assert "TSHIRT-RED-MED" in html53
+assert ">TSHIRT —" not in html53  # the template itself must not be offered
+print("53i. Template item excluded from transaction item dropdowns; its variants are offered OK")
+
+# A template that already has variants can't be hard-deleted (same
+# "deactivate instead" protection as an item with real transactions).
+r = post(f"/masters/items/{tshirt_id}/delete", {})
+assert b"deactivated instead" in r.data
+with app.app_context():
+    assert _Item53.query.get(tshirt_id) is not None
+    assert _Item53.query.get(tshirt_id).is_active is False
+print("53j. A template item with existing variants is deactivated, not deleted OK")
+
+# A variant can't itself be turned into a template (the edit form hides the
+# option; the server ignores it even if posted directly).
+with app.app_context():
+    variant1_id = variant1.id
+r = post(f"/masters/items/{variant1_id}/edit", {
+    "code": "TSHIRT-RED-MED", "name": "T-Shirt - Colour: Red, Size: Medium",
+    "unit": "pcs", "item_group_id": ig4_id, "has_variants": "on",
+    "cost_price": "8.00", "sale_price": "15.00", "is_vatable": "on",
+})
+with app.app_context():
+    assert _Item53.query.get(variant1_id).has_variants is False
+print("53k. A variant item cannot be turned into a template OK")
+
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")

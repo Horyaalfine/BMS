@@ -1,0 +1,30 @@
+{% extends "shared/base.html" %}
+{% block title %}Create Variant{% endblock %}
+{% block content %}
+<h3 class="mb-3">Create Variant — {{ template.code }} ({{ template.name }})</h3>
+<div class="row g-3">
+  <div class="col-md-6">
+    <div class="card"><div class="card-body">
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% for ta in template_attrs %}
+          <div class="mb-2">
+            <label class="form-label small">{{ ta.attribute.name }}</label>
+            <select name="value_{{ ta.attribute_id }}" class="form-select form-select-sm" required>
+              <option value="">Select {{ ta.attribute.name }}…</option>
+              {% for v in ta.attribute.values %}<option value="{{ v.id }}">{{ v.value }}</option>{% endfor %}
+            </select>
+          </div>
+        {% endfor %}
+        <div class="mb-2"><label class="form-label small">Code (optional — auto-generated if left blank)</label><input name="code" class="form-control form-control-sm" placeholder="{{ template.code }}-…"></div>
+        <div class="mb-2"><label class="form-label small">Name (optional — auto-generated if left blank)</label><input name="name" class="form-control form-control-sm" placeholder="{{ template.name }} - …"></div>
+        <div class="mb-2"><label class="form-label small">Barcode</label><input name="barcode" class="form-control form-control-sm"></div>
+        <div class="mb-2"><label class="form-label small">Valuation Rate (cost price)</label><input type="number" step="0.01" name="cost_price" class="form-control form-control-sm" value="{{ template.cost_price }}"></div>
+        <div class="mb-2"><label class="form-label small">Standard Selling Rate</label><input type="number" step="0.01" name="sale_price" class="form-control form-control-sm" value="{{ template.sale_price }}"></div>
+        <button class="btn btn-primary btn-sm w-100">Create variant</button>
+        <a href="{{ url_for('masters.items') }}" class="btn btn-link btn-sm w-100">Cancel</a>
+      </form>
+    </div></div>
+  </div>
+</div>
+{% endblock %}
