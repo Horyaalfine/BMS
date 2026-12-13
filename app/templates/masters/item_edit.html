@@ -9,10 +9,21 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="mb-2"><label class="form-label small">Code</label><input name="code" class="form-control form-control-sm" value="{{ item.code }}"></div>
         <div class="mb-2"><label class="form-label small">Name</label><input name="name" class="form-control form-control-sm" value="{{ item.name }}" required></div>
-        <div class="mb-2"><label class="form-label small">Unit</label><input name="unit" class="form-control form-control-sm" value="{{ item.unit }}"></div>
-        <div class="mb-2"><label class="form-label small">Category</label><input name="category" class="form-control form-control-sm" value="{{ item.category or '' }}"></div>
-        <div class="mb-2"><label class="form-label small">Cost price</label><input type="number" step="0.01" name="cost_price" class="form-control form-control-sm" value="{{ item.cost_price }}"></div>
-        <div class="mb-2"><label class="form-label small">Sale price</label><input type="number" step="0.01" name="sale_price" class="form-control form-control-sm" value="{{ item.sale_price }}"></div>
+        <div class="mb-2"><label class="form-label small text-danger">Item Group</label>
+          <select name="item_group_id" class="form-select form-select-sm" required>
+            <option value="">Select an item group…</option>
+            {% for g in item_groups %}<option value="{{ g.id }}" {{ "selected" if item.item_group_id == g.id }}>{{ g.name }}</option>{% endfor %}
+            {% if item.item_group and not item.item_group.is_active %}<option value="{{ item.item_group.id }}" selected>{{ item.item_group.name }} (inactive)</option>{% endif %}
+          </select>
+        </div>
+        <div class="mb-2"><label class="form-label small">Default Unit of Measure</label><input name="unit" class="form-control form-control-sm" value="{{ item.unit }}"></div>
+        <div class="mb-2"><label class="form-label small">Barcode</label><input name="barcode" class="form-control form-control-sm" value="{{ item.barcode or '' }}"></div>
+        <div class="mb-2 form-check">
+          <input type="checkbox" name="maintain_stock" class="form-check-input" id="editItemMaintainStock" {{ "checked" if item.maintain_stock }}>
+          <label class="form-check-label small" for="editItemMaintainStock">Maintain Stock</label>
+        </div>
+        <div class="mb-2"><label class="form-label small">Valuation Rate (cost price)</label><input type="number" step="0.01" name="cost_price" class="form-control form-control-sm" value="{{ item.cost_price }}"></div>
+        <div class="mb-2"><label class="form-label small">Standard Selling Rate</label><input type="number" step="0.01" name="sale_price" class="form-control form-control-sm" value="{{ item.sale_price }}"></div>
         <div class="mb-2"><label class="form-label small">Reorder level</label><input type="number" step="0.01" name="reorder_level" class="form-control form-control-sm" value="{{ item.reorder_level }}"></div>
         <div class="mb-2 form-check">
           <input type="checkbox" name="is_vatable" class="form-check-input" id="editItemVatable" {{ "checked" if item.is_vatable }}>

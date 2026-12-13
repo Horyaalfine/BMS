@@ -10,10 +10,21 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="mb-2"><label class="form-label small">Code</label><input name="code" class="form-control form-control-sm" placeholder="{{ next_code }}"></div>
         <div class="mb-2"><label class="form-label small">Name</label><input name="name" class="form-control form-control-sm" required></div>
-        <div class="mb-2"><label class="form-label small">Unit</label><input name="unit" class="form-control form-control-sm" value="pcs"></div>
-        <div class="mb-2"><label class="form-label small">Category</label><input name="category" class="form-control form-control-sm"></div>
-        <div class="mb-2"><label class="form-label small">Cost price</label><input type="number" step="0.01" name="cost_price" class="form-control form-control-sm"></div>
-        <div class="mb-2"><label class="form-label small">Sale price</label><input type="number" step="0.01" name="sale_price" class="form-control form-control-sm"></div>
+        <div class="mb-2"><label class="form-label small text-danger">Item Group</label>
+          <select name="item_group_id" class="form-select form-select-sm" required>
+            <option value="">Select an item group…</option>
+            {% for g in item_groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}
+          </select>
+          {% if not item_groups %}<div class="form-text text-danger">No item groups yet — <a href="{{ url_for('masters.item_groups') }}">add one</a> first.</div>{% endif %}
+        </div>
+        <div class="mb-2"><label class="form-label small">Default Unit of Measure</label><input name="unit" class="form-control form-control-sm" value="pcs"></div>
+        <div class="mb-2"><label class="form-label small">Barcode</label><input name="barcode" class="form-control form-control-sm"></div>
+        <div class="mb-2 form-check">
+          <input type="checkbox" name="maintain_stock" class="form-check-input" id="newItemMaintainStock" checked>
+          <label class="form-check-label small" for="newItemMaintainStock">Maintain Stock</label>
+        </div>
+        <div class="mb-2"><label class="form-label small">Valuation Rate (cost price)</label><input type="number" step="0.01" name="cost_price" class="form-control form-control-sm"></div>
+        <div class="mb-2"><label class="form-label small">Standard Selling Rate</label><input type="number" step="0.01" name="sale_price" class="form-control form-control-sm"></div>
         <div class="mb-2"><label class="form-label small">Reorder level</label><input type="number" step="0.01" name="reorder_level" class="form-control form-control-sm"></div>
         <div class="mb-2 form-check">
           <input type="checkbox" name="is_vatable" class="form-check-input" id="newItemVatable" checked>
@@ -26,13 +37,14 @@
   <div class="col-md-8">
     <div class="card"><div class="card-body">
       <table class="table table-sm">
-        <thead><tr><th>Code</th><th>Name</th><th>Unit</th><th>Category</th><th class="text-end">Cost</th><th class="text-end">Sale</th><th>VAT</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Code</th><th>Name</th><th>Unit</th><th>Item Group</th><th>Barcode</th><th class="text-end">Cost</th><th class="text-end">Sale</th><th>VAT</th><th>Stock</th><th>Status</th><th></th></tr></thead>
         <tbody>
         {% for i in rows %}
           <tr class="{{ 'text-secondary' if not i.is_active }}">
-            <td>{{ i.code }}</td><td>{{ i.name }}</td><td>{{ i.unit }}</td><td>{{ i.category or "" }}</td>
+            <td>{{ i.code }}</td><td>{{ i.name }}</td><td>{{ i.unit }}</td><td>{{ i.item_group.name if i.item_group else "" }}</td><td>{{ i.barcode or "" }}</td>
             <td class="text-end">{{ "%.2f"|format(i.cost_price) }}</td><td class="text-end">{{ "%.2f"|format(i.sale_price) }}</td>
             <td>{% if i.is_vatable %}<span class="badge bg-info text-dark">VATable</span>{% else %}<span class="badge bg-light text-dark border">No VAT</span>{% endif %}</td>
+            <td>{% if i.maintain_stock %}<span class="badge bg-primary">Stock</span>{% else %}<span class="badge bg-light text-dark border">Service</span>{% endif %}</td>
             <td>{% if i.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-secondary">Inactive</span>{% endif %}</td>
             <td class="text-nowrap">
               <a href="{{ url_for('masters.item_edit', item_id=i.id) }}" class="btn btn-outline-secondary btn-sm">Edit</a>
@@ -46,7 +58,7 @@
               </form>
             </td>
           </tr>
-        {% else %}<tr><td colspan="9" class="text-secondary">No items yet.</td></tr>{% endfor %}
+        {% else %}<tr><td colspan="11" class="text-secondary">No items yet.</td></tr>{% endfor %}
         </tbody>
       </table>
     </div></div>

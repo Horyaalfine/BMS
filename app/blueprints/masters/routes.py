@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 
 from app.extensions import db
 from app.models.coa import Account, CONTROL_BANK, CONTROL_CASH, CONTROL_DEPOSITOR, CONTROL_SHAREHOLDER
-from app.models.masters import Item, Customer, Supplier, Depositor, Shareholder, StockLocation
+from app.models.masters import Item, ItemGroup, Customer, Supplier, Depositor, Shareholder, StockLocation
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES, ROLE_WAREHOUSE
 from app.services import gl_service
 from app.services.gl_service import partner_balance
@@ -62,19 +62,66 @@ def _post_capital(control_type, partner_type, partner, amount, paid_into_account
     )
 
 
+# ---------- Item Groups ----------
+@bp.route("/item-groups", methods=["GET", "POST"])
+@login_required
+def item_groups():
+    if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
+        name = request.form.get("name", "").strip()
+        if not name:
+            flash("Item Group name is required.", "danger")
+        elif ItemGroup.query.filter_by(company_id=current_user.company_id, name=name).first():
+            flash(f"An item group named '{name}' already exists.", "danger")
+        else:
+            db.session.add(ItemGroup(company_id=current_user.company_id, name=name))
+            db.session.commit()
+            flash("Item Group saved.", "success")
+        return redirect(url_for("masters.item_groups"))
+
+    rows = ItemGroup.query.filter_by(company_id=current_user.company_id).order_by(ItemGroup.name).all()
+    return render_template("masters/item_groups.html", rows=rows)
+
+
+@bp.route("/item-groups/<int:group_id>/toggle-active", methods=["POST"])
+@login_required
+def item_group_toggle_active(group_id):
+    require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
+    group = ItemGroup.query.filter_by(id=group_id, company_id=current_user.company_id).first_or_404()
+    group.is_active = not group.is_active
+    db.session.commit()
+    flash(f"{group.name} is now {'active' if group.is_active else 'inactive'}.", "success")
+    return redirect(url_for("masters.item_groups"))
+
+
+def _active_item_groups():
+    return ItemGroup.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(ItemGroup.name).all()
+
+
 # ---------- Items ----------
 @bp.route("/items", methods=["GET", "POST"])
 @login_required
 def items():
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
+        item_group_id = request.form.get("item_group_id", type=int)
+        if not item_group_id:
+            flash("Item Group is required.", "danger")
+            rows = Item.query.filter_by(company_id=current_user.company_id).order_by(Item.code).all()
+            return render_template(
+                "masters/items.html", rows=rows,
+                next_code=_next_code(Item, current_user.company_id, "ITM"),
+                item_groups=_active_item_groups(),
+            )
         code = request.form.get("code") or _next_code(Item, current_user.company_id, "ITM")
         item = Item(
             company_id=current_user.company_id,
             code=code,
             name=request.form.get("name", "").strip(),
             unit=request.form.get("unit", "pcs"),
-            category=request.form.get("category"),
+            item_group_id=item_group_id,
+            barcode=request.form.get("barcode") or None,
+            maintain_stock=bool(request.form.get("maintain_stock")),
             cost_price=request.form.get("cost_price") or 0,
             sale_price=request.form.get("sale_price") or 0,
             reorder_level=request.form.get("reorder_level") or 0,
@@ -86,7 +133,11 @@ def items():
         return redirect(url_for("masters.items"))
 
     rows = Item.query.filter_by(company_id=current_user.company_id).order_by(Item.code).all()
-    return render_template("masters/items.html", rows=rows, next_code=_next_code(Item, current_user.company_id, "ITM"))
+    return render_template(
+        "masters/items.html", rows=rows,
+        next_code=_next_code(Item, current_user.company_id, "ITM"),
+        item_groups=_active_item_groups(),
+    )
 
 
 @bp.route("/items/quick-add", methods=["POST"])
@@ -103,12 +154,25 @@ def item_quick_add():
     code = request.form.get("code", "").strip() or _next_code(Item, current_user.company_id, "ITM")
     if Item.query.filter_by(company_id=current_user.company_id, code=code).first():
         return jsonify({"error": f"An item with code {code} already exists."}), 400
+    # This quick-add form (used inline from other screens) has no Item Group
+    # picker, so fall back to a per-company "General" group, creating it the
+    # first time it's needed, rather than leaving the item unclassified.
+    item_group_id = request.form.get("item_group_id", type=int)
+    if not item_group_id:
+        general = ItemGroup.query.filter_by(company_id=current_user.company_id, name="General").first()
+        if not general:
+            general = ItemGroup(company_id=current_user.company_id, name="General")
+            db.session.add(general)
+            db.session.flush()
+        item_group_id = general.id
     item = Item(
         company_id=current_user.company_id,
         code=code,
         name=name,
         unit=request.form.get("unit", "pcs") or "pcs",
-        category=request.form.get("category"),
+        item_group_id=item_group_id,
+        barcode=request.form.get("barcode") or None,
+        maintain_stock=True,
         cost_price=request.form.get("cost_price") or 0,
         sale_price=request.form.get("sale_price") or 0,
         reorder_level=request.form.get("reorder_level") or 0,
@@ -129,10 +193,16 @@ def item_edit(item_id):
     item = Item.query.filter_by(id=item_id, company_id=current_user.company_id).first_or_404()
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
+        item_group_id = request.form.get("item_group_id", type=int)
+        if not item_group_id:
+            flash("Item Group is required.", "danger")
+            return render_template("masters/item_edit.html", item=item, item_groups=_active_item_groups())
         item.code = request.form.get("code") or item.code
         item.name = request.form.get("name", "").strip() or item.name
         item.unit = request.form.get("unit", "pcs")
-        item.category = request.form.get("category")
+        item.item_group_id = item_group_id
+        item.barcode = request.form.get("barcode") or None
+        item.maintain_stock = bool(request.form.get("maintain_stock"))
         item.cost_price = request.form.get("cost_price") or 0
         item.sale_price = request.form.get("sale_price") or 0
         item.reorder_level = request.form.get("reorder_level") or 0
@@ -141,7 +211,7 @@ def item_edit(item_id):
         flash("Item updated.", "success")
         return redirect(url_for("masters.items"))
 
-    return render_template("masters/item_edit.html", item=item)
+    return render_template("masters/item_edit.html", item=item, item_groups=_active_item_groups())
 
 
 def _item_in_use(item_id):

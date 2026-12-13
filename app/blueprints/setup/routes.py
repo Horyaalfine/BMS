@@ -9,7 +9,7 @@ from app.models.coa import (
     Account, CONTROL_CUSTOMER, CONTROL_SUPPLIER, CONTROL_DEPOSITOR, CONTROL_STOCK,
     CONTROL_SHAREHOLDER, CONTROL_BANK, ASSET,
 )
-from app.models.masters import Customer, Supplier, Depositor, Shareholder, Item, StockLocation
+from app.models.masters import Customer, Supplier, Depositor, Shareholder, Item, ItemGroup, StockLocation
 from app.models.tenant import ROLE_ADMIN, ROLES, User
 from app.services import gl_service, stock_service
 from app.utils import roles_required
@@ -193,11 +193,18 @@ def startup():
                 continue
             qty = _dec(qty)
             cost = _dec(cost)
+            general_group = ItemGroup.query.filter_by(company_id=company.id, name="General").first()
+            if not general_group:
+                general_group = ItemGroup(company_id=company.id, name="General")
+                db.session.add(general_group)
+                db.session.flush()
             item = Item(
                 company_id=company.id,
                 code=_next_master_code(Item, company.id, "ITM"),
                 name=name,
                 unit=unit or "pcs",
+                item_group_id=general_group.id,
+                maintain_stock=True,
                 cost_price=cost,
             )
             db.session.add(item)

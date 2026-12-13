@@ -45,6 +45,23 @@ class StockLocation(db.Model):
     is_active = db.Column(db.Boolean, default=True)
 
 
+class ItemGroup(db.Model):
+    """Item Group master (e.g. ERPNext's mandatory 'Item Group' field) —
+    lets items be classified under a controlled, per-company list rather
+    than free text, and used for grouping on reports."""
+
+    __tablename__ = "item_groups"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    name = db.Column(db.String(100), nullable=False)
+    is_active = db.Column(db.Boolean, default=True)
+
+    __table_args__ = (
+        db.UniqueConstraint("company_id", "name", name="uq_item_group_company_name"),
+    )
+
+
 class Item(db.Model):
     __tablename__ = "items"
 
@@ -53,15 +70,21 @@ class Item(db.Model):
     code = db.Column(db.String(30), nullable=False)
     name = db.Column(db.String(150), nullable=False)
     unit = db.Column(db.String(20), default="pcs")
-    category = db.Column(db.String(80))
+    category = db.Column(db.String(80))  # legacy free-text category, kept for old data
+    item_group_id = db.Column(db.Integer, db.ForeignKey("item_groups.id"), nullable=True)
+    barcode = db.Column(db.String(64))
+    maintain_stock = db.Column(db.Boolean, nullable=False, default=True, server_default=db.text("true"))
     cost_price = db.Column(db.Numeric(18, 2), default=0)  # last/average cost, base currency
     sale_price = db.Column(db.Numeric(18, 2), default=0)
     reorder_level = db.Column(db.Numeric(18, 2), default=0)
     is_active = db.Column(db.Boolean, default=True)
     is_vatable = db.Column(db.Boolean, nullable=False, default=True)  # some items carry no VAT
 
+    item_group = db.relationship("ItemGroup")
+
     __table_args__ = (
         db.UniqueConstraint("company_id", "code", name="uq_item_company_code"),
+        db.Index("ix_item_barcode", "company_id", "barcode"),
     )
 
 

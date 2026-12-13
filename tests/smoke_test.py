@@ -39,13 +39,33 @@ r = get("/masters/locations")
 assert b"Main Warehouse" in r.data
 print("2. Default locations OK")
 
+# 2b. Add an item group (Item Group is now a required field on Item, like
+# ERPNext's own "New Item" screen)
+r = post("/masters/item-groups", {"name": "Widgets"})
+assert b"Widgets" in r.data
+ig_id = re.search(r'/masters/item-groups/(\d+)/toggle-active', r.text).group(1)
+print("2b. Item Group OK")
+
 # 3. Add an item
 r = post("/masters/items", {
-    "code": "ITM0001", "name": "Widget A", "unit": "pcs", "category": "Widgets",
+    "code": "ITM0001", "name": "Widget A", "unit": "pcs", "item_group_id": ig_id,
+    "barcode": "5000001234567", "maintain_stock": "on",
     "cost_price": "10.00", "sale_price": "25.00", "reorder_level": "5", "is_vatable": "on",
 })
 assert b"Widget A" in r.data
+assert b"Widgets" in r.data and b"5000001234567" in r.data  # item group name + barcode shown on the list
 print("3. Item OK")
+
+# 3b. Item Group is mandatory — posting without one must be rejected, not
+# silently create an unclassified item
+r = post("/masters/items", {
+    "code": "ITM-NOGROUP", "name": "No Group Item", "unit": "pcs",
+})
+assert b"Item Group is required" in r.data
+from app.models.masters import Item as _Item3b
+with app.app_context():
+    assert _Item3b.query.filter_by(code="ITM-NOGROUP").first() is None
+print("3b. Item Group required OK")
 
 # 4. Add a customer
 r = post("/masters/customers", {
@@ -437,8 +457,11 @@ with app.app_context():
     assert str(fourth.vat_rate) == "20.00", fourth.vat_rate
 print("38b. Company VAT rate editable on Company Profile OK")
 
+r4 = post("/masters/item-groups", {"name": "Widgets"})
+ig4_id = re.search(r'/masters/item-groups/(\d+)/toggle-active', r4.text).group(1)
+
 post("/masters/items", {
-    "code": "ITM0001", "name": "Widget A", "unit": "pcs", "category": "Widgets",
+    "code": "ITM0001", "name": "Widget A", "unit": "pcs", "item_group_id": ig4_id,
     "cost_price": "10.00", "sale_price": "25.00", "reorder_level": "5", "is_vatable": "on",
 })
 post("/masters/customers", {"code": "CUS0001", "name": "Acme Ltd", "phone": "0123456789"})
@@ -517,7 +540,8 @@ with app.app_context():
 r = get(f"/masters/items/{item4_row_id}/edit")
 assert b"Edit Item" in r.data
 r = post(f"/masters/items/{item4_row_id}/edit", {
-    "code": "ITM0001", "name": "Widget A", "unit": "pcs", "category": "Widgets",
+    "code": "ITM0001", "name": "Widget A", "unit": "pcs", "item_group_id": ig4_id,
+    "barcode": "5000009876543", "maintain_stock": "on",
     "cost_price": "12.50", "sale_price": "29.99", "reorder_level": "5", "is_vatable": "on",
 })
 with app.app_context():
@@ -531,7 +555,7 @@ print("39. Item master: existing item cost/sale price editable OK")
 #     transactions against it is deactivated instead (never removed), and
 #     can be reactivated via the toggle.
 post("/masters/items", {
-    "code": "ITM0002", "name": "Widget B (unused)", "unit": "pcs", "category": "Widgets",
+    "code": "ITM0002", "name": "Widget B (unused)", "unit": "pcs", "item_group_id": ig4_id,
     "cost_price": "10", "sale_price": "20", "reorder_level": "0", "is_vatable": "on",
 })
 with app.app_context():
@@ -622,7 +646,7 @@ print("42c. Purchase Invoice currency selector defaults to the new base currency
 #     transaction-entry forms carry it through so a non-VATable item's
 #     line defaults its VAT% to 0 instead of the company's VAT rate.
 post("/masters/items", {
-    "code": "ITM0003", "name": "Zero-rated Book", "unit": "pcs", "category": "",
+    "code": "ITM0003", "name": "Zero-rated Book", "unit": "pcs", "item_group_id": ig4_id,
     "cost_price": "5", "sale_price": "10", "reorder_level": "0",
 })  # is_vatable checkbox omitted -> unchecked -> not VATable
 with app.app_context():
@@ -642,7 +666,7 @@ for form_url in ("/sales/invoices/new", "/purchase/invoices/new", "/sales/return
 print("43c. Sales/Purchase invoice and return forms all carry item VATable flags OK")
 
 r = post(f"/masters/items/{item_nv_id}/edit", {
-    "code": "ITM0003", "name": "Zero-rated Book", "unit": "pcs", "category": "",
+    "code": "ITM0003", "name": "Zero-rated Book", "unit": "pcs", "item_group_id": ig4_id,
     "cost_price": "5", "sale_price": "10", "reorder_level": "0", "is_vatable": "on",
 })
 with app.app_context():
@@ -692,7 +716,7 @@ with app.app_context():
 post("/masters/customers", {"code": "CUS0002", "name": "Second Retail Co", "phone": "", "credit_limit": "0"})
 post("/masters/suppliers", {"code": "SUP0002", "name": "Second Supplier Co", "country": "UK"})
 post("/masters/items", {
-    "code": "ITM-EDIT", "name": "Editable Widget", "unit": "pcs", "category": "",
+    "code": "ITM-EDIT", "name": "Editable Widget", "unit": "pcs", "item_group_id": ig4_id,
     "cost_price": "10.00", "sale_price": "25.00", "reorder_level": "0", "is_vatable": "on",
 })
 with app.app_context():
@@ -898,7 +922,11 @@ assert r.status_code == 200, r.data
 quick_item = r.get_json()
 assert quick_item["name"] == "Quick Add Item" and quick_item["code"] and quick_item["is_vatable"] is True
 quick_item_id = quick_item["id"]
-print("47b. Item quick-add endpoint creates an item and returns it as JSON OK")
+with app.app_context():
+    quick_item_row = _Item4.query.get(quick_item_id)
+    assert quick_item_row.maintain_stock is True
+    assert quick_item_row.item_group is not None and quick_item_row.item_group.name == "General"
+print("47b. Item quick-add endpoint creates an item and returns it as JSON OK, auto-assigned to a 'General' item group")
 
 r = client.post("/masters/items/quick-add", data={"name": ""})
 assert r.status_code == 400 and r.get_json()["error"]
