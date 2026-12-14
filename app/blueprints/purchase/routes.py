@@ -1,6 +1,8 @@
 from datetime import datetime
 from decimal import Decimal
 
+from sqlalchemy import func
+
 from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_required, current_user
 
@@ -8,13 +10,13 @@ from app.extensions import db
 from app.models.coa import Account, CONTROL_SUPPLIER, CONTROL_STOCK, CONTROL_BANK, CONTROL_CASH
 from app.models.gl import JournalEntry
 from app.models.masters import Supplier, Item, StockLocation
-from app.models.purchase import PurchaseInvoice, PurchaseInvoiceLine, Payment, POSTED
+from app.models.purchase import PurchaseInvoice, PurchaseInvoiceLine, Payment, POSTED, DRAFT
 from app.models.returns import PurchaseReturn, PurchaseReturnLine
 from app.models.pipeline import PurchaseOrder, PurchaseOrderLine, OPEN, CONVERTED
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_WAREHOUSE
 from app.services import gl_service, stock_service
 from app.services.numbering import next_number
-from app.utils import require_role, render_printable
+from app.utils import require_role, render_printable, age_label
 
 bp = Blueprint("purchase", __name__)
 
@@ -47,11 +49,62 @@ def _reverse_purchase_invoice_postings(invoice, reason):
 @bp.route("/invoices")
 @login_required
 def invoice_list():
-    rows = (
-        PurchaseInvoice.query.filter_by(company_id=current_user.company_id)
-        .order_by(PurchaseInvoice.id.desc()).all()
+    q = PurchaseInvoice.query.filter_by(company_id=current_user.company_id)
+
+    supplier_id = request.args.get("supplier_id", type=int)
+    status = request.args.get("status") or ""
+    pay_status = request.args.get("pay_status") or ""
+    date_from = request.args.get("date_from") or ""
+    date_to = request.args.get("date_to") or ""
+    search = (request.args.get("q") or "").strip()
+
+    if supplier_id:
+        q = q.filter(PurchaseInvoice.supplier_id == supplier_id)
+    if status:
+        q = q.filter(PurchaseInvoice.status == status)
+    if date_from:
+        q = q.filter(PurchaseInvoice.date >= date_from)
+    if date_to:
+        q = q.filter(PurchaseInvoice.date <= date_to)
+    if search:
+        like = f"%{search}%"
+        q = q.filter(db.or_(PurchaseInvoice.number.ilike(like), PurchaseInvoice.supplier_ref.ilike(like)))
+
+    rows = q.order_by(PurchaseInvoice.id.desc()).all()
+
+    # Paid amount per invoice — one grouped query instead of N+1.
+    paid_by_invoice = {}
+    if rows:
+        paid_rows = (
+            db.session.query(Payment.invoice_id, func.sum(Payment.amount))
+            .filter(Payment.invoice_id.in_([r.id for r in rows]))
+            .group_by(Payment.invoice_id).all()
+        )
+        paid_by_invoice = {inv_id: amount for inv_id, amount in paid_rows}
+
+    def _pay_status(inv):
+        paid = paid_by_invoice.get(inv.id, Decimal("0"))
+        if inv.total <= 0:
+            return "unpaid"
+        if paid <= 0:
+            return "unpaid"
+        if paid >= inv.total:
+            return "paid"
+        return "partial"
+
+    if pay_status:
+        rows = [r for r in rows if _pay_status(r) == pay_status]
+
+    suppliers = Supplier.query.filter_by(company_id=current_user.company_id).order_by(Supplier.name).all()
+
+    return render_template(
+        "purchase/invoice_list.html", rows=rows, suppliers=suppliers,
+        paid_by_invoice=paid_by_invoice, pay_status_of=_pay_status, age_label=age_label,
+        filters={
+            "supplier_id": supplier_id, "status": status, "pay_status": pay_status,
+            "date_from": date_from, "date_to": date_to, "q": search,
+        },
     )
-    return render_template("purchase/invoice_list.html", rows=rows)
 
 
 @bp.route("/invoices/new", methods=["GET", "POST"])
@@ -60,6 +113,11 @@ def invoice_new():
     suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
     items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
     locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    # Outstanding balance per supplier — owed is -partner_balance (dr - cr;
+    # a supplier is credit-normal, so what we owe them is the negation).
+    supplier_balances = {
+        s.id: -gl_service.partner_balance(current_user.company_id, "supplier", s.id) for s in suppliers
+    }
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
@@ -162,7 +220,10 @@ def invoice_new():
         flash(f"Purchase invoice {invoice.number} posted.", "success")
         return redirect(url_for("purchase.invoice_view", invoice_id=invoice.id))
 
-    return render_template("purchase/invoice_form.html", suppliers=suppliers, items=items, locations=locations)
+    return render_template(
+        "purchase/invoice_form.html", suppliers=suppliers, items=items, locations=locations,
+        supplier_balances=supplier_balances,
+    )
 
 
 @bp.route("/invoices/<int:invoice_id>")
@@ -184,6 +245,9 @@ def invoice_edit(invoice_id):
     suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
     items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
     locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    supplier_balances = {
+        s.id: -gl_service.partner_balance(current_user.company_id, "supplier", s.id) for s in suppliers
+    }
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
@@ -288,6 +352,7 @@ def invoice_edit(invoice_id):
 
     return render_template(
         "purchase/invoice_form.html", suppliers=suppliers, items=items, locations=locations, invoice=invoice,
+        supplier_balances=supplier_balances,
     )
 
 

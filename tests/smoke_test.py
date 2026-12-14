@@ -141,7 +141,7 @@ print("7d. Trial balance balances after inline startup creation OK")
 
 # 8. Purchase invoice: buy 100 widgets @ 8 USD each into warehouse, fx 0.8, transport 40
 supplier_html = get("/purchase/invoices/new").data.decode()
-supplier_id = _re.search(r'<option value="(\d+)">SUP0001', supplier_html).group(1)
+supplier_id = _re.search(r'<option value="(\d+)"[^>]*>SUP0001', supplier_html).group(1)
 r = post("/purchase/invoices/new", {
     "supplier_id": supplier_id, "supplier_ref": "INV-CN-001", "location_id": warehouse_id,
     "currency_code": "USD", "fx_rate": "0.8",
@@ -1505,5 +1505,64 @@ assert r.status_code == 200
 assert b"Deposit" in r.data and b"Withdrawal" in r.data
 assert b"1,400.00" in r.data or b"1400.00" in r.data
 print("57e. Amaano Transactions list shows both entries and the current balance OK")
+
+# 58. Purchase Invoice list: filter bar (supplier/status/payment
+#     status/date range/search) and enriched columns (payment-status
+#     badge, Net Total, Paid Amount), matching the reference ERP's
+#     list-view toolbar more closely. Uses two fresh invoices against
+#     sup5a_id (still the active/4th company) so the numbers are
+#     self-contained and don't depend on other sections' state.
+post("/purchase/invoices/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "transport_amount": "0", "other_charges": "0",
+    "item_id": [str(item5_id)], "qty": ["20"], "unit_cost": ["10"], "vat_rate": ["0"],
+    "supplier_ref": "SREF-UNPAID-58",
+})
+with app.app_context():
+    pinv58a = _PurchaseInvoice5.query.filter_by(company_id=fourth_id, supplier_ref="SREF-UNPAID-58").first()
+    pinv58a_number = pinv58a.number
+
+post("/purchase/invoices/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "transport_amount": "0", "other_charges": "0",
+    "item_id": [str(item5_id)], "qty": ["10"], "unit_cost": ["10"], "vat_rate": ["0"],
+    "supplier_ref": "SREF-PARTIAL-58",
+})
+with app.app_context():
+    pinv58b = _PurchaseInvoice5.query.filter_by(company_id=fourth_id, supplier_ref="SREF-PARTIAL-58").first()
+    pinv58b_id, pinv58b_number = pinv58b.id, pinv58b.number
+
+post("/purchase/payments/new", {
+    "supplier_id": str(sup5a_id), "paid_from_account_id": str(bank4_id), "invoice_id": str(pinv58b_id),
+    "amount": "40", "narration": "part payment for 58b",
+})
+
+list_html = get("/purchase/invoices").data.decode()
+assert "Unpaid" in list_html and "Partially Paid" in list_html
+assert "100.00" in list_html  # 20 x 10, pinv58a net total
+assert "40.00" in list_html   # paid amount on pinv58b
+print("58a. Purchase Invoice list shows payment-status badges, Net Total and Paid Amount OK")
+
+partial_html = get("/purchase/invoices?pay_status=partial").data.decode()
+assert pinv58b_number in partial_html
+assert pinv58a_number not in partial_html
+print("58b. pay_status=partial filter excludes the unpaid invoice OK")
+
+unpaid_html = get("/purchase/invoices?pay_status=unpaid").data.decode()
+assert pinv58a_number in unpaid_html
+assert pinv58b_number not in unpaid_html
+print("58c. pay_status=unpaid filter excludes the partially-paid invoice OK")
+
+search_html = get("/purchase/invoices?q=SREF-UNPAID-58").data.decode()
+assert pinv58a_number in search_html
+assert pinv58b_number not in search_html
+print("58d. Free-text search filters by supplier reference OK")
+
+# Form: live outstanding-balance data and barcode data for the scan box.
+form_html = get("/purchase/invoices/new").data.decode()
+assert 'id="supplier_balance"' in form_html and 'data-balance=' in form_html
+assert 'id="scanBarcode"' in form_html and 'data-barcode=' in form_html
+assert "Outstanding balance:" in form_html and "Supplier Invoice No" in form_html
+print("58e. Purchase Invoice form shows a live outstanding-balance readout and a barcode-scan box OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")

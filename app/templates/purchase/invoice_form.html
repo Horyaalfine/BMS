@@ -9,13 +9,15 @@
       <label class="form-label">Supplier</label>
       <div class="d-flex gap-1">
         <select name="supplier_id" id="supplier_id" class="form-select" required>
-          {% for s in suppliers %}<option value="{{ s.id }}"{{ ' selected' if invoice and invoice.supplier_id==s.id else '' }}>{{ s.code }} — {{ s.name }} ({{ s.country or "" }})</option>{% endfor %}
+          <option value="">— select —</option>
+          {% for s in suppliers %}<option value="{{ s.id }}" data-balance="{{ "%.2f"|format(supplier_balances.get(s.id, 0)) }}"{{ ' selected' if invoice and invoice.supplier_id==s.id else '' }}>{{ s.code }} — {{ s.name }} ({{ s.country or "" }})</option>{% endfor %}
         </select>
         <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#newSupplierModal" title="New supplier">+</button>
       </div>
+      <div class="form-text">Outstanding balance: <span id="supplier_balance">{% if invoice %}{{ "%.2f"|format(supplier_balances.get(invoice.supplier_id, 0)) }}{% else %}—{% endif %}</span></div>
     </div>
     <div class="col-md-2">
-      <label class="form-label">Supplier's invoice ref</label>
+      <label class="form-label">Supplier Invoice No</label>
       <input name="supplier_ref" class="form-control" value="{{ invoice.supplier_ref or '' if invoice else '' }}">
     </div>
     <div class="col-md-2">
@@ -39,6 +41,14 @@
     </div>
   </div>
 
+  <div class="row g-2 mb-2">
+    <div class="col-md-3">
+      <label class="form-label small text-secondary mb-1">Scan barcode</label>
+      <input type="text" id="scanBarcode" class="form-control form-control-sm" placeholder="Scan or type a barcode, then Enter" autocomplete="off">
+      <div id="scanBarcodeMsg" class="form-text text-danger d-none"></div>
+    </div>
+  </div>
+
   <table class="table table-sm" id="lines">
     <thead><tr><th>Item code / name</th><th style="width:110px">Qty</th><th style="width:130px">Unit Cost</th><th style="width:100px">VAT %</th><th style="width:140px" class="text-end">Line Total</th><th></th></tr></thead>
     <tbody>
@@ -48,7 +58,7 @@
         <td>
           <div class="d-flex gap-1">
             <select name="item_id" class="form-select form-select-sm item-select">
-              {% for i in items %}<option value="{{ i.id }}" data-cost="{{ i.cost_price }}" data-vatable="{{ 'true' if i.is_vatable else 'false' }}"{{ ' selected' if row and row.item_id==i.id else '' }}>{{ i.code }} — {{ i.name }}</option>{% endfor %}
+              {% for i in items %}<option value="{{ i.id }}" data-cost="{{ i.cost_price }}" data-vatable="{{ 'true' if i.is_vatable else 'false' }}" data-barcode="{{ i.barcode or '' }}"{{ ' selected' if row and row.item_id==i.id else '' }}>{{ i.code }} — {{ i.name }}</option>{% endfor %}
             </select>
             <button type="button" class="btn btn-sm btn-outline-secondary" title="New item" onclick="openNewItemModal(this)">+</button>
           </div>
@@ -290,5 +300,49 @@ document.getElementById('lines').addEventListener('change', function(e){
 });
 document.getElementById('lines').addEventListener('input', recalc);
 recalc();
+
+// Outstanding balance readout — updates from the data-balance already
+// rendered on each <option>, no extra request needed.
+document.getElementById('supplier_id').addEventListener('change', function () {
+  const opt = this.options[this.selectedIndex];
+  const bal = opt ? opt.getAttribute('data-balance') : null;
+  document.getElementById('supplier_balance').textContent = (bal !== null && bal !== '') ? bal : '—';
+});
+
+// Scan barcode: find an item whose barcode matches, then select it in the
+// first row that has no item chosen yet, else add a new row for it.
+document.getElementById('scanBarcode').addEventListener('keydown', function (e) {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  const code = this.value.trim();
+  const msg = document.getElementById('scanBarcodeMsg');
+  msg.classList.add('d-none');
+  if (!code) return;
+
+  const match = Array.from(document.querySelectorAll('select.item-select option'))
+    .find(o => o.dataset.barcode && o.dataset.barcode === code);
+  if (!match) {
+    msg.textContent = `No item found with barcode "${code}".`;
+    msg.classList.remove('d-none');
+    return;
+  }
+
+  // A row still counts as "empty" if its Unit Cost hasn't been filled in
+  // yet (a brand-new or just-cloned row always starts with it blank) —
+  // item-select itself has no blank placeholder option to key off of.
+  let targetSelect = Array.from(document.querySelectorAll('#lines tbody tr'))
+    .find(tr => !tr.querySelector('[name=unit_cost]').value)
+    ?.querySelector('select.item-select');
+  if (!targetSelect) {
+    addLine();
+    const rows = document.querySelectorAll('#lines tbody tr');
+    targetSelect = rows[rows.length - 1].querySelector('select.item-select');
+  }
+  targetSelect.value = match.value;
+  targetSelect.dispatchEvent(new Event('change', { bubbles: true }));
+  targetSelect.closest('tr').querySelector('[name=qty]').value = '1';
+  recalc();
+  this.value = '';
+});
 </script>
 {% endblock %}

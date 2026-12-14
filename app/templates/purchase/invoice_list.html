@@ -3,15 +3,90 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h3>Purchase Invoices</h3>
-  <a href="{{ url_for('purchase.invoice_new') }}" class="btn btn-primary btn-sm">+ New purchase invoice</a>
+  <div class="d-flex gap-2">
+    <div class="dropdown">
+      <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown">Menu</button>
+      <ul class="dropdown-menu dropdown-menu-end">
+        <li><a class="dropdown-item" href="{{ url_for('purchase.invoice_list') }}">Clear filters</a></li>
+      </ul>
+    </div>
+    <a href="{{ request.full_path }}" class="btn btn-outline-secondary btn-sm" title="Refresh">⟳ Refresh</a>
+    <a href="{{ url_for('purchase.invoice_new') }}" class="btn btn-primary btn-sm">+ New</a>
+  </div>
 </div>
+
+<form method="get" class="card p-2 mb-3">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-2">
+      <label class="form-label small text-secondary mb-1">Search</label>
+      <input type="text" name="q" value="{{ filters.q }}" class="form-control form-control-sm" placeholder="Invoice no. / supplier ref">
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small text-secondary mb-1">Supplier</label>
+      <select name="supplier_id" class="form-select form-select-sm">
+        <option value="">All</option>
+        {% for s in suppliers %}<option value="{{ s.id }}" {{ "selected" if filters.supplier_id == s.id }}>{{ s.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small text-secondary mb-1">Status</label>
+      <select name="status" class="form-select form-select-sm">
+        <option value="">All</option>
+        <option value="draft" {{ "selected" if filters.status == "draft" }}>Draft</option>
+        <option value="posted" {{ "selected" if filters.status == "posted" }}>Posted</option>
+      </select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small text-secondary mb-1">Payment status</label>
+      <select name="pay_status" class="form-select form-select-sm">
+        <option value="">All</option>
+        <option value="unpaid" {{ "selected" if filters.pay_status == "unpaid" }}>Unpaid</option>
+        <option value="partial" {{ "selected" if filters.pay_status == "partial" }}>Partially paid</option>
+        <option value="paid" {{ "selected" if filters.pay_status == "paid" }}>Paid</option>
+      </select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small text-secondary mb-1">Date from</label>
+      <input type="date" name="date_from" value="{{ filters.date_from }}" class="form-control form-control-sm">
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small text-secondary mb-1">Date to</label>
+      <input type="date" name="date_to" value="{{ filters.date_to }}" class="form-control form-control-sm">
+    </div>
+  </div>
+  <div class="mt-2">
+    <button class="btn btn-primary btn-sm">Filter</button>
+    <a href="{{ url_for('purchase.invoice_list') }}" class="btn btn-link btn-sm">Clear</a>
+  </div>
+</form>
+
 <div class="card"><div class="card-body">
-<table class="table table-sm table-hover">
-  <thead><tr><th>No.</th><th>Date</th><th>Supplier</th><th>Currency</th><th class="text-end">Total</th></tr></thead>
+<table class="table table-sm table-hover align-middle">
+  <thead>
+    <tr>
+      <th>Invoice No.</th><th>Supplier</th><th>Status</th><th>Date</th>
+      <th class="text-end">Net Total</th><th class="text-end">Paid Amount</th><th class="text-end">Balance Due</th><th>Age</th>
+    </tr>
+  </thead>
   <tbody>
   {% for inv in rows %}
-    <tr><td><a href="{{ url_for('purchase.invoice_view', invoice_id=inv.id) }}">{{ inv.number }}</a></td><td>{{ inv.date }}</td><td>{{ inv.supplier.name }}</td><td>{{ inv.currency_code }}</td><td class="text-end">{{ "%.2f"|format(inv.total) }}</td></tr>
-  {% else %}<tr><td colspan="5" class="text-secondary">No purchase invoices yet.</td></tr>{% endfor %}
+    {% set paid = paid_by_invoice.get(inv.id, 0) %}
+    {% set pstat = pay_status_of(inv) %}
+    <tr>
+      <td><a href="{{ url_for('purchase.invoice_view', invoice_id=inv.id) }}">{{ inv.number }}</a></td>
+      <td>{{ inv.supplier.name }}</td>
+      <td>
+        {% if pstat == "paid" %}<span class="badge text-bg-success">Paid</span>
+        {% elif pstat == "partial" %}<span class="badge text-bg-warning">Partially Paid</span>
+        {% else %}<span class="badge text-bg-secondary">Unpaid</span>{% endif %}
+      </td>
+      <td>{{ inv.date }}</td>
+      <td class="text-end">{{ "%.2f"|format(inv.total) }}</td>
+      <td class="text-end">{{ "%.2f"|format(paid) }}</td>
+      <td class="text-end">{{ "%.2f"|format(inv.total - paid) }}</td>
+      <td class="text-secondary small">{{ age_label(inv.created_at or inv.date) }}</td>
+    </tr>
+  {% else %}<tr><td colspan="8" class="text-secondary">No purchase invoices match these filters.</td></tr>{% endfor %}
   </tbody>
 </table>
 </div></div>

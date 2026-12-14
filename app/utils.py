@@ -23,6 +23,32 @@ def currency_symbol(code):
     return CURRENCY_SYMBOLS.get(code.upper(), code.upper() + " ")
 
 
+def age_label(moment):
+    """Compact relative-age label for a datetime/date, e.g. '2 D', '1 W',
+    '3 M', '1 Y' — matching the recency badge shown on list pages in the
+    reference ERP. Falls back to the date itself past a year."""
+    from datetime import datetime, date as _date
+
+    if moment is None:
+        return ""
+    if isinstance(moment, datetime):
+        moment = moment.date()
+    elif not isinstance(moment, _date):
+        return ""
+    days = (_date.today() - moment).days
+    if days < 0:
+        return "Today"
+    if days == 0:
+        return "Today"
+    if days < 7:
+        return f"{days} D"
+    if days < 30:
+        return f"{days // 7} W"
+    if days < 365:
+        return f"{days // 30} M"
+    return f"{days // 365} Y"
+
+
 def roles_required(*roles):
     """Decorator: restrict an entire view (GET and POST) to the given roles."""
     def decorator(view):
