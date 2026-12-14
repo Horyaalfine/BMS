@@ -69,7 +69,7 @@ def default_chart_of_accounts():
         ("1900", "Fixed Assets", ASSET, None),
         # Liabilities
         ("2000", "Trade Creditors (Suppliers)", LIABILITY, CONTROL_SUPPLIER),
-        ("2100", "Depositors / Investor Accounts", LIABILITY, CONTROL_DEPOSITOR),
+        ("2100", "Amaano / Investor Accounts", LIABILITY, CONTROL_DEPOSITOR),
         ("2200", "VAT Output / Payable", LIABILITY, None),
         ("2300", "Accruals", LIABILITY, None),
         # Equity

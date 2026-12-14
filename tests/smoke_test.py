@@ -1432,4 +1432,27 @@ assert _BARE_REMOVE not in r.data
 assert b"removeRow(this)" in r.data
 print("55b. Startup/Opening-Balances wizard's delete buttons are guarded too OK")
 
+
+# 56. "Amaano" terminology rename: the Depositor master/feature is
+#     relabelled "Amaano" everywhere it's user-facing (nav link, master
+#     page, statement, print/PDF doc label, and the seeded Chart-of-
+#     Accounts control account name), while internal routes/model names
+#     stay "depositor" so nothing else breaks.
+r = get("/masters/depositors")
+assert b"Amaano" in r.data and b"Depositor Master" not in r.data
+print("56a. Amaano master page OK")
+
+r = get("/")
+assert b">Amaano<" in r.data and b">Deposit<" not in r.data
+print("56b. Sidebar nav shows Amaano, not Deposit OK")
+
+r = get(f"/reports/depositor-statement?depositor_id={depositor_id}")
+assert b"Amaano Statement" in r.data
+print("56c. Amaano Statement report OK")
+
+coa_html_56 = get("/coa/").data.decode()
+assert "Amaano / Investor Accounts" in coa_html_56
+assert "Depositors / Investor Accounts" not in coa_html_56
+print("56d. Chart of Accounts control account relabelled Amaano / Investor Accounts OK")
+
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")

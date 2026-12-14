@@ -1,12 +1,12 @@
 {% extends "shared/base.html" %}
-{% block title %}Depositors{% endblock %}
+{% block title %}Amaano{% endblock %}
 {% block content %}
-<h3 class="mb-3">Depositor Master</h3>
-<p class="text-secondary">Depositors are people/parties who put funds into the business for safekeeping or as working capital — tracked separately from trade suppliers.</p>
+<h3 class="mb-3">Amaano (Depositors)</h3>
+<p class="text-secondary">Amaano are people/parties who put funds into the business for safekeeping or as working capital — tracked separately from trade suppliers.</p>
 <div class="row g-3">
   <div class="col-md-4">
     <div class="card"><div class="card-body">
-      <h6>New depositor</h6>
+      <h6>New Amaano</h6>
       <form method="post">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="mb-2"><label class="form-label small">Code</label><input name="code" class="form-control form-control-sm" placeholder="{{ next_code }}"></div>
@@ -20,7 +20,7 @@
           </select>
         </div>
         <div class="mb-2"><label class="form-label small">Notes</label><textarea name="notes" class="form-control form-control-sm"></textarea></div>
-        <button class="btn btn-primary btn-sm w-100">Add depositor</button>
+        <button class="btn btn-primary btn-sm w-100">Add Amaano</button>
       </form>
     </div></div>
   </div>
@@ -31,8 +31,8 @@
         <tbody>
         {% for d in rows %}
           <tr><td>{{ d.code }}</td><td>{{ d.name }}</td><td>{{ d.phone or "" }}</td><td>{{ d.notes or "" }}</td>
-            <td class="text-end">{{ "%.2f"|format(balances[d.id]) }}</td></tr>
-        {% else %}<tr><td colspan="5" class="text-secondary">No depositors yet.</td></tr>{% endfor %}
+            <td class="text-end"><a href="{{ url_for('reports.depositor_statement', depositor_id=d.id) }}">{{ "%.2f"|format(balances[d.id]) }}</a></td></tr>
+        {% else %}<tr><td colspan="5" class="text-secondary">No Amaano yet.</td></tr>{% endfor %}
         </tbody>
       </table>
     </div></div>

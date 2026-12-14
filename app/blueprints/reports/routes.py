@@ -341,7 +341,7 @@ def depositor_statement_print():
     depositor_id = request.args.get("depositor_id", type=int)
     selected, lines, balance = _depositor_statement_data(depositor_id)
     return render_printable(
-        "reports/statement_print.html", doc_label="Depositor Statement", party=selected, lines=lines, balance=balance,
+        "reports/statement_print.html", doc_label="Amaano Statement", party=selected, lines=lines, balance=balance,
         balance_label="Closing balance (we owe)",
         pdf_url=url_for("reports.depositor_statement_pdf", depositor_id=depositor_id),
         back_url=url_for("reports.depositor_statement", depositor_id=depositor_id),
@@ -354,9 +354,9 @@ def depositor_statement_pdf():
     depositor_id = request.args.get("depositor_id", type=int)
     selected, lines, balance = _depositor_statement_data(depositor_id)
     return render_printable(
-        "reports/statement_print.html", pdf=True, doc_label="Depositor Statement", party=selected, lines=lines,
+        "reports/statement_print.html", pdf=True, doc_label="Amaano Statement", party=selected, lines=lines,
         balance=balance, balance_label="Closing balance (we owe)",
-        pdf_filename=f"Depositor-Statement-{selected.code}.pdf",
+        pdf_filename=f"Amaano-Statement-{selected.code}.pdf",
     )
 
 
