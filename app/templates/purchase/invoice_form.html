@@ -21,7 +21,7 @@
       <input name="supplier_ref" class="form-control" value="{{ invoice.supplier_ref or '' if invoice else '' }}">
     </div>
     <div class="col-md-2">
-      <label class="form-label">Receiving location</label>
+      <label class="form-label">Branch</label>
       <select name="location_id" class="form-select" required>
         {% for l in locations %}<option value="{{ l.id }}"{{ ' selected' if invoice and invoice.location_id==l.id else '' }}>{{ l.name }}</option>{% endfor %}
       </select>
@@ -38,6 +38,37 @@
     <div class="col-md-3">
       <label class="form-label">Exchange rate to base ({{ current_company.base_currency }})</label>
       <input type="number" step="0.000001" name="fx_rate" class="form-control" value="{{ invoice.fx_rate if invoice else 1 }}">
+    </div>
+  </div>
+
+  <div class="row g-3 mb-3">
+    <div class="col-md-2">
+      <label class="form-label">Purchase Type</label>
+      <select name="purchase_type" class="form-select">
+        <option value="local" {{ "selected" if (invoice.purchase_type if invoice else "local") == "local" }}>Local</option>
+        <option value="import" {{ "selected" if invoice and invoice.purchase_type == "import" }}>Import</option>
+      </select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label">Payment terms (days)</label>
+      <input type="number" step="1" min="0" name="payment_terms_days" class="form-control" value="{{ invoice.payment_terms_days if invoice else 0 }}">
+      <div class="form-text">Due date: {{ invoice.due_date if invoice else "invoice date + terms" }}</div>
+    </div>
+    <div class="col-md-5">
+      <label class="form-label">Notes</label>
+      <textarea name="narration" class="form-control" rows="1">{{ invoice.narration or '' if invoice else '' }}</textarea>
+    </div>
+    <div class="col-md-3">
+      {% if not invoice %}
+      <div class="form-check mt-4">
+        <input class="form-check-input" type="checkbox" id="cashPaid" name="cash_paid">
+        <label class="form-check-label" for="cashPaid">Cash paid in full</label>
+      </div>
+      <select name="paid_from_account_id" id="paidFromAccount" class="form-select form-select-sm mt-1 d-none">
+        <option value="">— paid from —</option>
+        {% for a in cash_bank %}<option value="{{ a.id }}">{{ a.code }} — {{ a.name }}</option>{% endfor %}
+      </select>
+      {% endif %}
     </div>
   </div>
 
@@ -344,5 +375,13 @@ document.getElementById('scanBarcode').addEventListener('keydown', function (e) 
   recalc();
   this.value = '';
 });
+
+// "Cash paid in full" — only ask for the account once it's checked.
+const cashPaidBox = document.getElementById('cashPaid');
+if (cashPaidBox) {
+  cashPaidBox.addEventListener('change', function () {
+    document.getElementById('paidFromAccount').classList.toggle('d-none', !this.checked);
+  });
+}
 </script>
 {% endblock %}

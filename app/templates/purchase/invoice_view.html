@@ -17,7 +17,12 @@
     <a href="{{ url_for('purchase.invoice_list') }}" class="btn btn-link">← Back</a>
   </div>
 </div>
-<p class="text-secondary">{{ invoice.date }} · {{ invoice.supplier.name }} · {{ invoice.currency_code }} @ {{ invoice.fx_rate }} · ref: {{ invoice.supplier_ref or "—" }}</p>
+<p class="text-secondary">
+  {{ invoice.date }} · {{ invoice.supplier.name }} · {{ invoice.currency_code }} @ {{ invoice.fx_rate }} · ref: {{ invoice.supplier_ref or "—" }}
+  · {{ "Import" if invoice.purchase_type == "import" else "Local" }} purchase
+  · Due {{ invoice.due_date }}{% if invoice.days_overdue > 0 %} <span class="text-danger">({{ invoice.days_overdue }} days overdue)</span>{% endif %}
+</p>
+{% if invoice.narration %}<p>{{ invoice.narration }}</p>{% endif %}
 <div class="card"><div class="card-body">
 <table class="table table-sm">
   <thead><tr><th>Item</th><th class="text-end">Qty</th><th class="text-end">Unit Cost</th><th class="text-end">Landed Unit Cost</th><th class="text-end">VAT%</th><th class="text-end">Amount</th></tr></thead>

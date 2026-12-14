@@ -3,6 +3,7 @@ from datetime import datetime
 
 from app.extensions import db
 from app.models.stock import StockLedgerEntry, IN, OUT
+from app.models.masters import Item
 
 
 def _last_balance(company_id, item_id, location_id):
@@ -21,7 +22,18 @@ def _last_balance(company_id, item_id, location_id):
 def move_stock(company_id, item_id, location_id, direction, txn_type, qty, unit_cost, date=None, source_id=None):
     """Record one stock movement and roll the running balance forward.
     direction: 'in' or 'out'. unit_cost is used for 'in' moves (and valuing
-    'out' moves at current average cost when unit_cost is None)."""
+    'out' moves at current average cost when unit_cost is None).
+
+    Returns None, with no ledger entry created, for an item whose
+    Item.maintain_stock is False (a non-stock/service item) — it carries
+    no quantity and no inventory cost to track. Callers must not assume
+    a StockLedgerEntry always comes back; the item's cost for GL purposes
+    is a direct-expense line instead of a stock movement (see callers in
+    the purchase/sales blueprints)."""
+    item = Item.query.get(item_id)
+    if item is not None and not item.maintain_stock:
+        return None
+
     qty = Decimal(qty)
     bal_qty, bal_value = _last_balance(company_id, item_id, location_id)
     avg_cost = (bal_value / bal_qty) if bal_qty else Decimal("0")

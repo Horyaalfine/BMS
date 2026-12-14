@@ -1,6 +1,9 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from app.extensions import db
 from app.models.sales import DRAFT, POSTED  # noqa: F401 (re-exported for blueprints)
+
+PURCHASE_TYPE_LOCAL = "local"
+PURCHASE_TYPE_IMPORT = "import"
 
 
 class PurchaseInvoice(db.Model):
@@ -12,9 +15,11 @@ class PurchaseInvoice(db.Model):
     supplier_ref = db.Column(db.String(60))  # supplier's own invoice/bill number
     date = db.Column(db.Date, nullable=False, default=datetime.utcnow)
     supplier_id = db.Column(db.Integer, db.ForeignKey("suppliers.id"), nullable=False)
-    location_id = db.Column(db.Integer, db.ForeignKey("stock_locations.id"), nullable=True)  # goods-in warehouse
+    location_id = db.Column(db.Integer, db.ForeignKey("stock_locations.id"), nullable=True)  # goods-in warehouse/branch
     currency_code = db.Column(db.String(3), nullable=False, default="GBP")
     fx_rate = db.Column(db.Numeric(18, 6), nullable=False, default=1)
+    purchase_type = db.Column(db.String(10), nullable=False, default=PURCHASE_TYPE_LOCAL, server_default=PURCHASE_TYPE_LOCAL)
+    payment_terms_days = db.Column(db.Integer, nullable=False, default=0, server_default=db.text("0"))
     subtotal = db.Column(db.Numeric(18, 2), default=0)
     vat_amount = db.Column(db.Numeric(18, 2), default=0)
     transport_amount = db.Column(db.Numeric(18, 2), default=0)  # freight / carriage, added to landed cost
@@ -33,6 +38,17 @@ class PurchaseInvoice(db.Model):
     __table_args__ = (
         db.UniqueConstraint("company_id", "number", name="uq_pi_company_number"),
     )
+
+    @property
+    def due_date(self):
+        """Payment due date = invoice date + payment terms (0 = due on
+        the invoice date itself, i.e. "due on receipt")."""
+        return self.date + timedelta(days=self.payment_terms_days or 0)
+
+    @property
+    def days_overdue(self):
+        """Positive = overdue by this many days; 0 or negative = not yet due."""
+        return (datetime.utcnow().date() - self.due_date).days
 
 
 class PurchaseInvoiceLine(db.Model):

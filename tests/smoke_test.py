@@ -463,6 +463,7 @@ ig4_id = re.search(r'/masters/item-groups/(\d+)/toggle-active', r4.text).group(1
 post("/masters/items", {
     "code": "ITM0001", "name": "Widget A", "unit": "pcs", "item_group_id": ig4_id,
     "cost_price": "10.00", "sale_price": "25.00", "reorder_level": "5", "is_vatable": "on",
+    "maintain_stock": "on",
 })
 post("/masters/customers", {"code": "CUS0001", "name": "Acme Ltd", "phone": "0123456789"})
 post("/masters/suppliers", {"code": "SUP0001", "name": "Acme Supplies", "country": "UK", "default_currency": "GBP"})
@@ -718,6 +719,7 @@ post("/masters/suppliers", {"code": "SUP0002", "name": "Second Supplier Co", "co
 post("/masters/items", {
     "code": "ITM-EDIT", "name": "Editable Widget", "unit": "pcs", "item_group_id": ig4_id,
     "cost_price": "10.00", "sale_price": "25.00", "reorder_level": "0", "is_vatable": "on",
+    "maintain_stock": "on",
 })
 with app.app_context():
     cust5a_id = _Customer5.query.filter_by(code="CUS0001", company_id=fourth_id).first().id
@@ -1044,29 +1046,31 @@ with app.app_context():
     assert _Shareholder48.query.filter_by(company_id=fourth_id, name="No Bank Chosen").first() is None
 print("48i. Shareholder/Depositor amount without a paid-into account is rejected OK")
 
-# 49. Purchase Invoice no longer collects Transport/Freight, Other charges
-#     or Narration directly — those are entered later via a Landed Cost
+# 49. Purchase Invoice no longer collects Transport/Freight or Other
+#     charges directly — those are entered later via a Landed Cost
 #     Voucher instead, so the form and the "convert PO to invoice" flow no
-#     longer show those inputs, and posting them has no effect.
+#     longer show those inputs, and posting them has no effect. A Notes
+#     field (bound to narration) is shown and does save, though.
 pinv_new_html3 = get("/purchase/invoices/new").data.decode()
 assert 'name="transport_amount"' not in pinv_new_html3
 assert 'name="other_charges"' not in pinv_new_html3
-assert 'name="narration"' not in pinv_new_html3
+assert 'name="narration"' in pinv_new_html3
 assert "Landed Cost Voucher" in pinv_new_html3
-print("49a. Purchase Invoice form no longer shows Transport/Other charges/Narration fields OK")
+print("49a. Purchase Invoice form no longer shows Transport/Other charges fields, but does show Notes OK")
 
 r = post("/purchase/invoices/new", {
     "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
-    "transport_amount": "999", "other_charges": "999", "narration": "should be ignored",
+    "transport_amount": "999", "other_charges": "999", "narration": "Note for 49b",
     "item_id": [str(item5_id)], "qty": ["2"], "unit_cost": ["10"], "vat_rate": ["20"],
 })
 assert b"posted" in r.data
 with app.app_context():
     pinv49 = _PurchaseInvoice5.query.filter_by(company_id=fourth_id).order_by(_PurchaseInvoice5.id.desc()).first()
     assert pinv49.transport_amount == 0 and pinv49.other_charges == 0
+    assert pinv49.narration == "Note for 49b"
     # 2 * 10 = 20 subtotal + 20% VAT = 24, no transport/other charges folded in.
     assert pinv49.total == _D("24.00"), pinv49.total
-print("49b. Posting transport_amount/other_charges/narration to the form has no effect OK")
+print("49b. Posting transport_amount/other_charges to the form has no effect, but narration does save OK")
 
 # 50. A customer who pays in full at checkout (a cash sale, "On invoice"
 #     left unticked) never gets a line posted against Trade Debtors, so
@@ -1564,5 +1568,105 @@ assert 'id="supplier_balance"' in form_html and 'data-balance=' in form_html
 assert 'id="scanBarcode"' in form_html and 'data-barcode=' in form_html
 assert "Outstanding balance:" in form_html and "Supplier Invoice No" in form_html
 print("58e. Purchase Invoice form shows a live outstanding-balance readout and a barcode-scan box OK")
+
+# 59. Item.maintain_stock is now actually enforced: a non-stock/service
+#     item purchased carries no stock-ledger entry and its cost goes to
+#     the new "Non-Stock Purchases (Direct Expense)" account (5050)
+#     instead of Stock in Hand; selling one posts no COGS/stock-credit
+#     line either. Also: Purchase Type / payment terms (due date), the
+#     real PO No. linkage, and the "Cash Paid in full" quick payment.
+with app.app_context():
+    from app.models.gl import JournalEntry as _JournalEntry5
+    from app.models.pipeline import PurchaseOrder as _PurchaseOrder5
+
+post("/masters/items", {
+    "code": "SVC0001", "name": "Consulting Hours", "unit": "pcs", "item_group_id": ig4_id,
+    "cost_price": "0", "sale_price": "0", "reorder_level": "0",
+    # "maintain_stock" checkbox deliberately left unchecked — a service item
+})
+with app.app_context():
+    svc_item = _Item4.query.filter_by(code="SVC0001", company_id=fourth_id).first()
+    svc_item_id = svc_item.id
+    assert svc_item.maintain_stock is False
+    nonstock_acct59 = _Account44.query.filter_by(company_id=fourth_id, code="5050").first()
+    stock_acct59 = _Account44.query.filter_by(company_id=fourth_id, control_type="stock").first()
+    nonstock_bal_before = _gl5.account_balance(nonstock_acct59.id)
+    stock_bal_before = _gl5.account_balance(stock_acct59.id)
+
+r = post("/purchase/invoices/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "item_id": [str(svc_item_id)], "qty": ["3"], "unit_cost": ["40"], "vat_rate": ["0"],
+})
+assert b"posted" in r.data
+with app.app_context():
+    stock59 = _stock5.current_balance(fourth_id, svc_item_id, loc4_id)
+    assert stock59 == (_D("0"), _D("0")), stock59  # no stock-ledger entry at all
+    assert _gl5.account_balance(nonstock_acct59.id) == nonstock_bal_before + _D("120.00")
+    assert _gl5.account_balance(stock_acct59.id) == stock_bal_before  # untouched
+print("59a. Purchasing a non-stock item posts to Non-Stock Purchases, not Stock in Hand, and moves no stock OK")
+
+post("/masters/customers", {"code": "CUS59", "name": "Service Customer 59"})
+with app.app_context():
+    cust59_id = _Customer5.query.filter_by(code="CUS59", company_id=fourth_id).first().id
+r = post("/sales/invoices/new", {
+    "customer_id": str(cust59_id), "location_id": str(loc4_id),
+    "payment_account_id": str(bank4_id),
+    "item_id": [str(svc_item_id)], "qty": ["1"], "unit_price": ["75"], "vat_rate": ["0"],
+})
+assert b"posted" in r.data
+with app.app_context():
+    svc_sale = _SalesInvoice5.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice5.id.desc()).first()
+    entry59 = _JournalEntry5.query.get(svc_sale.journal_entry_id)
+    acct_ids_59 = {jl.account_id for jl in entry59.lines}
+    cogs_acct59 = _Account44.query.filter_by(company_id=fourth_id, code="5000").first()
+    assert cogs_acct59.id not in acct_ids_59  # no COGS line for a service sale
+print("59b. Selling a non-stock item posts no COGS/stock-credit line OK")
+
+# Purchase Type + payment terms (Due Date)
+r = post("/purchase/invoices/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "purchase_type": "import", "payment_terms_days": "45",
+    "item_id": [str(item5_id)], "qty": ["1"], "unit_cost": ["10"], "vat_rate": ["0"],
+})
+assert b"posted" in r.data
+with app.app_context():
+    pinv59 = _PurchaseInvoice5.query.filter_by(company_id=fourth_id).order_by(_PurchaseInvoice5.id.desc()).first()
+    assert pinv59.purchase_type == "import"
+    assert pinv59.payment_terms_days == 45
+    assert pinv59.due_date == pinv59.date + __import__("datetime").timedelta(days=45)
+view59_html = get(f"/purchase/invoices/{pinv59.id}").data.decode()
+assert "Import purchase" in view59_html and "Due " in view59_html
+print("59c. Purchase Type and payment-terms Due Date save and display correctly OK")
+
+# Real PO No. linkage on the list (not a stand-in field)
+po59_id = None
+r = post("/purchase/orders/new", {
+    "supplier_id": str(sup5a_id), "currency_code": "GBP",
+    "item_id": [str(item5_id)], "qty": ["2"], "unit_cost": ["10"], "vat_rate": ["0"],
+})
+with app.app_context():
+    po59 = _PurchaseOrder5.query.filter_by(company_id=fourth_id).order_by(_PurchaseOrder5.id.desc()).first()
+    po59_id, po59_number = po59.id, po59.number
+post(f"/purchase/orders/{po59_id}/convert", {"location_id": str(loc4_id)})
+with app.app_context():
+    po59b = _PurchaseOrder5.query.get(po59_id)
+    converted_invoice_id = po59b.purchase_invoice_id
+list59_html = get("/purchase/invoices").data.decode()
+assert po59_number in list59_html
+print("59d. Purchase Invoice list shows the real PO No. for an invoice converted from a Purchase Order OK")
+
+# "Cash Paid in full" quick payment
+with app.app_context():
+    sup5a_owed_before59 = -_gl5.partner_balance(fourth_id, "supplier", sup5a_id)
+r = post("/purchase/invoices/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "cash_paid": "on", "paid_from_account_id": str(bank4_id),
+    "item_id": [str(item5_id)], "qty": ["1"], "unit_cost": ["30"], "vat_rate": ["0"],
+})
+assert b"posted" in r.data
+with app.app_context():
+    sup5a_owed_after59 = -_gl5.partner_balance(fourth_id, "supplier", sup5a_id)
+    assert sup5a_owed_after59 == sup5a_owed_before59, (sup5a_owed_before59, sup5a_owed_after59)
+print("59e. 'Cash paid in full' immediately posts a full payment, leaving no balance owed OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")

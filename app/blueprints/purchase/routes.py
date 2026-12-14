@@ -10,7 +10,10 @@ from app.extensions import db
 from app.models.coa import Account, CONTROL_SUPPLIER, CONTROL_STOCK, CONTROL_BANK, CONTROL_CASH
 from app.models.gl import JournalEntry
 from app.models.masters import Supplier, Item, StockLocation
-from app.models.purchase import PurchaseInvoice, PurchaseInvoiceLine, Payment, POSTED, DRAFT
+from app.models.purchase import (
+    PurchaseInvoice, PurchaseInvoiceLine, Payment, POSTED, DRAFT,
+    PURCHASE_TYPE_LOCAL, PURCHASE_TYPE_IMPORT,
+)
 from app.models.returns import PurchaseReturn, PurchaseReturnLine
 from app.models.pipeline import PurchaseOrder, PurchaseOrderLine, OPEN, CONVERTED
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_WAREHOUSE
@@ -44,6 +47,55 @@ def _reverse_purchase_invoice_postings(invoice, reason):
             invoice.company_id, line.item_id, invoice.location_id, "out", "purchase_reversal",
             line.qty, base_landed_cost, source_id=invoice.id,
         )
+
+
+def _split_stock_vs_nonstock_value(line_data, fx_rate):
+    """Given the same per-line dicts used to build PurchaseInvoiceLine rows
+    (each with item_id/qty/cost/amount and a computed landed_unit_cost),
+    split their total landed cost (in base currency) between items that
+    are stock-tracked (Item.maintain_stock) and those that aren't — a
+    non-stock/service item's cost is a direct expense, never inventory."""
+    stock_value = Decimal("0")
+    nonstock_value = Decimal("0")
+    for ld in line_data:
+        item = Item.query.get(ld["item_id"])
+        base_landed_cost = ld["landed_unit_cost"] * fx_rate
+        value = ld["qty"] * base_landed_cost
+        if item is not None and not item.maintain_stock:
+            nonstock_value += value
+        else:
+            stock_value += value
+    return stock_value, nonstock_value
+
+
+def _post_supplier_payment(company_id, supplier_id, paid_from_account_id, amount, invoice_id, narration, created_by):
+    """Shared by the standalone Payment form and the Purchase Invoice
+    form's "Cash Paid" quick full-payment option."""
+    payment = Payment(
+        company_id=company_id,
+        number=next_number(Payment, company_id, "payment"),
+        date=datetime.utcnow().date(),
+        supplier_id=supplier_id,
+        paid_from_account_id=paid_from_account_id,
+        invoice_id=invoice_id,
+        amount=amount,
+        narration=narration,
+        created_by=created_by,
+    )
+    db.session.add(payment)
+    db.session.flush()
+
+    supplier_ctrl = Account.query.filter_by(company_id=company_id, control_type=CONTROL_SUPPLIER).first()
+    lines = [
+        gl_service.dr(supplier_ctrl.id, amount, partner_type="supplier", partner_id=supplier_id, memo=f"Payment {payment.number}"),
+        gl_service.cr(paid_from_account_id, amount, memo=f"Payment {payment.number}"),
+    ]
+    entry = gl_service.post_journal(
+        company_id, payment.date, "payment", lines,
+        narration=f"Payment {payment.number}", source_id=payment.id, created_by=created_by,
+    )
+    payment.journal_entry_id = entry.id
+    return payment
 
 
 @bp.route("/invoices")
@@ -95,11 +147,25 @@ def invoice_list():
     if pay_status:
         rows = [r for r in rows if _pay_status(r) == pay_status]
 
+    # Real "PO No." for an invoice that came from converting a Purchase
+    # Order — PurchaseOrder.purchase_invoice_id is the only place that
+    # link lives; there's no such column on PurchaseInvoice itself, so
+    # this is looked up rather than guessed from another field.
+    po_number_by_invoice = {}
+    if rows:
+        po_rows = (
+            db.session.query(PurchaseOrder.purchase_invoice_id, PurchaseOrder.number)
+            .filter(PurchaseOrder.purchase_invoice_id.in_([r.id for r in rows]))
+            .all()
+        )
+        po_number_by_invoice = {inv_id: number for inv_id, number in po_rows}
+
     suppliers = Supplier.query.filter_by(company_id=current_user.company_id).order_by(Supplier.name).all()
 
     return render_template(
         "purchase/invoice_list.html", rows=rows, suppliers=suppliers,
         paid_by_invoice=paid_by_invoice, pay_status_of=_pay_status, age_label=age_label,
+        po_number_by_invoice=po_number_by_invoice,
         filters={
             "supplier_id": supplier_id, "status": status, "pay_status": pay_status,
             "date_from": date_from, "date_to": date_to, "q": search,
@@ -119,12 +185,23 @@ def invoice_new():
         s.id: -gl_service.partner_balance(current_user.company_id, "supplier", s.id) for s in suppliers
     }
 
+    cash_bank = Account.query.filter(
+        Account.company_id == current_user.company_id,
+        Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
+    ).all()
+
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
         supplier_id = int(request.form["supplier_id"])
         location_id = int(request.form["location_id"])
         currency_code = request.form.get("currency_code") or current_user.company.base_currency
         fx_rate = Decimal(request.form.get("fx_rate") or 1)
+        purchase_type = request.form.get("purchase_type") or PURCHASE_TYPE_LOCAL
+        if purchase_type not in (PURCHASE_TYPE_LOCAL, PURCHASE_TYPE_IMPORT):
+            purchase_type = PURCHASE_TYPE_LOCAL
+        payment_terms_days = int(request.form.get("payment_terms_days") or 0)
+        cash_paid = request.form.get("cash_paid") == "on"
+        paid_from_account_id = request.form.get("paid_from_account_id") or None
         # Transport/Freight and Other charges are no longer entered on the
         # Purchase Invoice itself — they're added afterwards via the
         # Landed Cost Voucher, which apportions them across stock and
@@ -141,6 +218,10 @@ def invoice_new():
             flash("Add at least one line item.", "danger")
             return redirect(url_for("purchase.invoice_new"))
 
+        if cash_paid and not paid_from_account_id:
+            flash("Pick which cash/bank account the invoice was paid from.", "danger")
+            return redirect(url_for("purchase.invoice_new"))
+
         invoice = PurchaseInvoice(
             company_id=current_user.company_id,
             number=next_number(PurchaseInvoice, current_user.company_id, "purchase_invoice"),
@@ -150,8 +231,11 @@ def invoice_new():
             location_id=location_id,
             currency_code=currency_code,
             fx_rate=fx_rate,
+            purchase_type=purchase_type,
+            payment_terms_days=payment_terms_days,
             transport_amount=transport_amount,
             other_charges=other_charges,
+            narration=request.form.get("narration"),
             created_by=current_user.id,
         )
         db.session.add(invoice)
@@ -174,6 +258,7 @@ def invoice_new():
         for ld in line_data:
             share = (ld["amount"] / subtotal * extra_landed) if subtotal else Decimal("0")
             landed_unit_cost = ld["cost"] + (share / ld["qty"] if ld["qty"] else Decimal("0"))
+            ld["landed_unit_cost"] = landed_unit_cost
             db.session.add(PurchaseInvoiceLine(
                 invoice_id=invoice.id, item_id=ld["item_id"], qty=ld["qty"], unit_cost=ld["cost"],
                 vat_rate=ld["vat_rate"], amount=ld["amount"], landed_unit_cost=landed_unit_cost,
@@ -196,14 +281,17 @@ def invoice_new():
 
         supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
         stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
+        nonstock_acct = Account.query.filter_by(company_id=current_user.company_id, code="5050").first()
         vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
 
-        base_stock_value = (subtotal + extra_landed) * fx_rate
+        stock_value, nonstock_value = _split_stock_vs_nonstock_value(line_data, fx_rate)
         base_vat = vat_total * fx_rate
 
-        lines = [
-            gl_service.dr(stock_acct.id, base_stock_value, memo=f"Goods received {invoice.number}"),
-        ]
+        lines = []
+        if stock_value:
+            lines.append(gl_service.dr(stock_acct.id, stock_value, memo=f"Goods received {invoice.number}"))
+        if nonstock_value:
+            lines.append(gl_service.dr(nonstock_acct.id, nonstock_value, memo=f"Non-stock purchase {invoice.number}"))
         if base_vat:
             lines.append(gl_service.dr(vat_input.id, base_vat, memo=f"VAT on {invoice.number}"))
         lines.append(gl_service.cr(
@@ -216,13 +304,19 @@ def invoice_new():
         )
         invoice.journal_entry_id = entry.id
 
+        if cash_paid:
+            _post_supplier_payment(
+                current_user.company_id, supplier_id, int(paid_from_account_id), total,
+                invoice.id, f"Cash paid in full for {invoice.number}", current_user.id,
+            )
+
         db.session.commit()
         flash(f"Purchase invoice {invoice.number} posted.", "success")
         return redirect(url_for("purchase.invoice_view", invoice_id=invoice.id))
 
     return render_template(
         "purchase/invoice_form.html", suppliers=suppliers, items=items, locations=locations,
-        supplier_balances=supplier_balances,
+        supplier_balances=supplier_balances, cash_bank=cash_bank,
     )
 
 
@@ -249,12 +343,21 @@ def invoice_edit(invoice_id):
         s.id: -gl_service.partner_balance(current_user.company_id, "supplier", s.id) for s in suppliers
     }
 
+    cash_bank = Account.query.filter(
+        Account.company_id == current_user.company_id,
+        Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
+    ).all()
+
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
         supplier_id = int(request.form["supplier_id"])
         location_id = int(request.form["location_id"])
         currency_code = request.form.get("currency_code") or current_user.company.base_currency
         fx_rate = Decimal(request.form.get("fx_rate") or 1)
+        purchase_type = request.form.get("purchase_type") or PURCHASE_TYPE_LOCAL
+        if purchase_type not in (PURCHASE_TYPE_LOCAL, PURCHASE_TYPE_IMPORT):
+            purchase_type = PURCHASE_TYPE_LOCAL
+        payment_terms_days = int(request.form.get("payment_terms_days") or 0)
         # Transport/Freight and Other charges are no longer edited here —
         # preserve whatever the invoice already carries (0 for anything
         # created after this change; a pre-existing value for an older
@@ -285,9 +388,11 @@ def invoice_edit(invoice_id):
         invoice.supplier_ref = request.form.get("supplier_ref")
         invoice.currency_code = currency_code
         invoice.fx_rate = fx_rate
+        invoice.purchase_type = purchase_type
+        invoice.payment_terms_days = payment_terms_days
         invoice.transport_amount = transport_amount
         invoice.other_charges = other_charges
-        # narration is no longer editable on this form — preserved as-is
+        invoice.narration = request.form.get("narration")
 
         line_data = []
         subtotal = Decimal("0")
@@ -306,6 +411,7 @@ def invoice_edit(invoice_id):
         for ld in line_data:
             share = (ld["amount"] / subtotal * extra_landed) if subtotal else Decimal("0")
             landed_unit_cost = ld["cost"] + (share / ld["qty"] if ld["qty"] else Decimal("0"))
+            ld["landed_unit_cost"] = landed_unit_cost
             db.session.add(PurchaseInvoiceLine(
                 invoice_id=invoice.id, item_id=ld["item_id"], qty=ld["qty"], unit_cost=ld["cost"],
                 vat_rate=ld["vat_rate"], amount=ld["amount"], landed_unit_cost=landed_unit_cost,
@@ -326,14 +432,17 @@ def invoice_edit(invoice_id):
 
         supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
         stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
+        nonstock_acct = Account.query.filter_by(company_id=current_user.company_id, code="5050").first()
         vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
 
-        base_stock_value = (subtotal + extra_landed) * fx_rate
+        stock_value, nonstock_value = _split_stock_vs_nonstock_value(line_data, fx_rate)
         base_vat = vat_total * fx_rate
 
-        lines = [
-            gl_service.dr(stock_acct.id, base_stock_value, memo=f"Goods received {invoice.number} (edited)"),
-        ]
+        lines = []
+        if stock_value:
+            lines.append(gl_service.dr(stock_acct.id, stock_value, memo=f"Goods received {invoice.number} (edited)"))
+        if nonstock_value:
+            lines.append(gl_service.dr(nonstock_acct.id, nonstock_value, memo=f"Non-stock purchase {invoice.number} (edited)"))
         if base_vat:
             lines.append(gl_service.dr(vat_input.id, base_vat, memo=f"VAT on {invoice.number} (edited)"))
         lines.append(gl_service.cr(
@@ -352,7 +461,7 @@ def invoice_edit(invoice_id):
 
     return render_template(
         "purchase/invoice_form.html", suppliers=suppliers, items=items, locations=locations, invoice=invoice,
-        supplier_balances=supplier_balances,
+        supplier_balances=supplier_balances, cash_bank=cash_bank,
     )
 
 
@@ -397,30 +506,10 @@ def payment_new():
         amount = Decimal(request.form["amount"])
         invoice_id = request.form.get("invoice_id") or None
 
-        payment = Payment(
-            company_id=current_user.company_id,
-            number=next_number(Payment, current_user.company_id, "payment"),
-            date=datetime.utcnow().date(),
-            supplier_id=supplier_id,
-            paid_from_account_id=paid_from_account_id,
-            invoice_id=int(invoice_id) if invoice_id else None,
-            amount=amount,
-            narration=request.form.get("narration"),
-            created_by=current_user.id,
+        payment = _post_supplier_payment(
+            current_user.company_id, supplier_id, paid_from_account_id, amount,
+            int(invoice_id) if invoice_id else None, request.form.get("narration"), current_user.id,
         )
-        db.session.add(payment)
-        db.session.flush()
-
-        supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
-        lines = [
-            gl_service.dr(supplier_ctrl.id, amount, partner_type="supplier", partner_id=supplier_id, memo=f"Payment {payment.number}"),
-            gl_service.cr(paid_from_account_id, amount, memo=f"Payment {payment.number}"),
-        ]
-        entry = gl_service.post_journal(
-            current_user.company_id, payment.date, "payment", lines,
-            narration=f"Payment {payment.number}", source_id=payment.id, created_by=current_user.id,
-        )
-        payment.journal_entry_id = entry.id
         db.session.commit()
         flash(f"Payment {payment.number} posted.", "success")
         return redirect(url_for("purchase.payment_list"))
@@ -504,6 +593,8 @@ def return_new():
 
         subtotal = Decimal("0")
         vat_total = Decimal("0")
+        stock_subtotal = Decimal("0")
+        nonstock_subtotal = Decimal("0")
 
         for iid, qty, cost, vat in zip(item_ids, qtys, costs, vats):
             qty = Decimal(qty)
@@ -513,6 +604,12 @@ def return_new():
             vat_amt = amount * vat_rate / 100
             subtotal += amount
             vat_total += vat_amt
+
+            item = Item.query.get(int(iid))
+            if item is not None and not item.maintain_stock:
+                nonstock_subtotal += amount
+            else:
+                stock_subtotal += amount
 
             stock_service.move_stock(
                 current_user.company_id, int(iid), location_id, "out", "purchase_return", qty, cost,
@@ -531,12 +628,16 @@ def return_new():
 
         supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
         stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
+        nonstock_acct = Account.query.filter_by(company_id=current_user.company_id, code="5050").first()
         vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
 
         lines = [
             gl_service.dr(supplier_ctrl.id, total, partner_type="supplier", partner_id=supplier_id, memo=f"Purchase return {debit_note.number}"),
-            gl_service.cr(stock_acct.id, subtotal, memo=f"Stock returned {debit_note.number}"),
         ]
+        if stock_subtotal:
+            lines.append(gl_service.cr(stock_acct.id, stock_subtotal, memo=f"Stock returned {debit_note.number}"))
+        if nonstock_subtotal:
+            lines.append(gl_service.cr(nonstock_acct.id, nonstock_subtotal, memo=f"Non-stock purchase returned {debit_note.number}"))
         if vat_total:
             lines.append(gl_service.cr(vat_input.id, vat_total, memo=f"VAT reversed {debit_note.number}"))
 
@@ -673,6 +774,7 @@ def order_to_invoice(order_id):
     for ld in line_data:
         share = (ld["amount"] / subtotal * extra_landed) if subtotal else Decimal("0")
         landed_unit_cost = ld["cost"] + (share / ld["qty"] if ld["qty"] else Decimal("0"))
+        ld["landed_unit_cost"] = landed_unit_cost
         db.session.add(PurchaseInvoiceLine(
             invoice_id=invoice.id, item_id=ld["item_id"], qty=ld["qty"], unit_cost=ld["cost"],
             vat_rate=ld["vat_rate"], amount=ld["amount"], landed_unit_cost=landed_unit_cost,
@@ -692,11 +794,16 @@ def order_to_invoice(order_id):
 
     supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
     stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
+    nonstock_acct = Account.query.filter_by(company_id=current_user.company_id, code="5050").first()
     vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
 
-    base_stock_value = subtotal + extra_landed
+    stock_value, nonstock_value = _split_stock_vs_nonstock_value(line_data, invoice.fx_rate)
 
-    lines = [gl_service.dr(stock_acct.id, base_stock_value, memo=f"Goods received {invoice.number}")]
+    lines = []
+    if stock_value:
+        lines.append(gl_service.dr(stock_acct.id, stock_value, memo=f"Goods received {invoice.number}"))
+    if nonstock_value:
+        lines.append(gl_service.dr(nonstock_acct.id, nonstock_value, memo=f"Non-stock purchase {invoice.number}"))
     if vat_total:
         lines.append(gl_service.dr(vat_input.id, vat_total, memo=f"VAT on {invoice.number}"))
     lines.append(gl_service.cr(

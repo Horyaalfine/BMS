@@ -64,7 +64,7 @@
 <table class="table table-sm table-hover align-middle">
   <thead>
     <tr>
-      <th>Invoice No.</th><th>Supplier</th><th>Status</th><th>Date</th>
+      <th>Invoice No.</th><th>PO No.</th><th>Supplier</th><th>Status</th><th>Date</th><th>Due Date</th>
       <th class="text-end">Net Total</th><th class="text-end">Paid Amount</th><th class="text-end">Balance Due</th><th>Age</th>
     </tr>
   </thead>
@@ -74,6 +74,7 @@
     {% set pstat = pay_status_of(inv) %}
     <tr>
       <td><a href="{{ url_for('purchase.invoice_view', invoice_id=inv.id) }}">{{ inv.number }}</a></td>
+      <td class="text-secondary">{{ po_number_by_invoice.get(inv.id, "—") }}</td>
       <td>{{ inv.supplier.name }}</td>
       <td>
         {% if pstat == "paid" %}<span class="badge text-bg-success">Paid</span>
@@ -81,12 +82,13 @@
         {% else %}<span class="badge text-bg-secondary">Unpaid</span>{% endif %}
       </td>
       <td>{{ inv.date }}</td>
+      <td class="{{ 'text-danger' if pstat != 'paid' and inv.days_overdue > 0 }}">{{ inv.due_date }}</td>
       <td class="text-end">{{ "%.2f"|format(inv.total) }}</td>
       <td class="text-end">{{ "%.2f"|format(paid) }}</td>
       <td class="text-end">{{ "%.2f"|format(inv.total - paid) }}</td>
       <td class="text-secondary small">{{ age_label(inv.created_at or inv.date) }}</td>
     </tr>
-  {% else %}<tr><td colspan="8" class="text-secondary">No purchase invoices match these filters.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="10" class="text-secondary">No purchase invoices match these filters.</td></tr>{% endfor %}
   </tbody>
 </table>
 </div></div>

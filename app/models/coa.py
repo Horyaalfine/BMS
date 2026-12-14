@@ -82,6 +82,7 @@ def default_chart_of_accounts():
         ("4900", "Other Income", INCOME, None),
         # Expenses
         ("5000", "Cost of Goods Sold", EXPENSE, None),
+        ("5050", "Non-Stock Purchases (Direct Expense)", EXPENSE, None),
         ("5100", "Purchase Carriage / Transport", EXPENSE, None),
         ("5200", "Rent", EXPENSE, None),
         ("5300", "Salaries & Wages", EXPENSE, None),

@@ -120,11 +120,12 @@ def invoice_new():
                 current_user.company_id, item.id, location_id, "out", "sale", qty, None,
                 source_id=invoice.id,
             )
-            cogs_total += stock_entry.value
+            if stock_entry:
+                cogs_total += stock_entry.value
 
             db.session.add(SalesInvoiceLine(
                 invoice_id=invoice.id, item_id=item.id, qty=qty, unit_price=price,
-                unit_cost=stock_entry.unit_cost, vat_rate=vat_rate, amount=amount,
+                unit_cost=stock_entry.unit_cost if stock_entry else item.cost_price, vat_rate=vat_rate, amount=amount,
             ))
             subtotal += amount
             vat_total += vat_amt
@@ -247,11 +248,12 @@ def invoice_edit(invoice_id):
                 current_user.company_id, item.id, location_id, "out", "sale", qty, None,
                 source_id=invoice.id,
             )
-            cogs_total += stock_entry.value
+            if stock_entry:
+                cogs_total += stock_entry.value
 
             db.session.add(SalesInvoiceLine(
                 invoice_id=invoice.id, item_id=item.id, qty=qty, unit_price=price,
-                unit_cost=stock_entry.unit_cost, vat_rate=vat_rate, amount=amount,
+                unit_cost=stock_entry.unit_cost if stock_entry else item.cost_price, vat_rate=vat_rate, amount=amount,
             ))
             subtotal += amount
             vat_total += vat_amt
@@ -462,7 +464,8 @@ def return_new():
                 current_user.company_id, item.id, location_id, "in", "sales_return", qty, unit_cost,
                 source_id=credit_note.id,
             )
-            cogs_total += stock_entry.value
+            if stock_entry:
+                cogs_total += stock_entry.value
 
             db.session.add(SalesReturnLine(
                 return_id=credit_note.id, item_id=item.id, qty=qty, unit_price=price,
@@ -625,10 +628,12 @@ def proforma_to_invoice(proforma_id):
             current_user.company_id, l.item_id, location_id, "out", "sale", l.qty, None,
             source_id=invoice.id,
         )
-        cogs_total += stock_entry.value
+        if stock_entry:
+            cogs_total += stock_entry.value
+        item = Item.query.get(l.item_id)
         db.session.add(SalesInvoiceLine(
             invoice_id=invoice.id, item_id=l.item_id, qty=l.qty, unit_price=l.unit_price,
-            unit_cost=stock_entry.unit_cost, vat_rate=l.vat_rate, amount=l.amount,
+            unit_cost=stock_entry.unit_cost if stock_entry else item.cost_price, vat_rate=l.vat_rate, amount=l.amount,
         ))
         subtotal += l.amount
         vat_total += l.amount * l.vat_rate / 100
