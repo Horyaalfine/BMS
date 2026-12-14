@@ -26,6 +26,7 @@ PREFIXES = {
     "proforma_invoice": "PFI",
     "purchase_order": "PO",
     "payment": "PV",
+    "amaano_txn": "AMN",
 }
 
 

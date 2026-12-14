@@ -1,0 +1,46 @@
+{% extends "shared/base.html" %}
+{% block title %}New Amaano Transaction{% endblock %}
+{% block content %}
+<h3>New Amaano Transaction</h3>
+<p class="text-secondary">Record a customer depositing money with the business for safekeeping (Deposit), or coming back to take some or all of it out (Withdrawal).</p>
+<form method="post" class="card p-3" style="max-width:480px;">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <div class="mb-2"><label class="form-label">Type</label>
+    <div class="btn-group w-100" role="group">
+      <input type="radio" class="btn-check" name="txn_type" id="txn_deposit" value="deposit" checked>
+      <label class="btn btn-outline-primary" for="txn_deposit">Deposit (money in)</label>
+      <input type="radio" class="btn-check" name="txn_type" id="txn_withdrawal" value="withdrawal">
+      <label class="btn btn-outline-primary" for="txn_withdrawal">Withdrawal (money out)</label>
+    </div>
+  </div>
+
+  <div class="mb-2"><label class="form-label">Depositor (Amaano)</label>
+    <select name="depositor_id" id="depositor_select" class="form-select" required>
+      <option value="">— select —</option>
+      {% for d in depositors %}<option value="{{ d.id }}" data-balance="{{ "%.2f"|format(balances.get(d.id, 0)) }}">{{ d.code }} — {{ d.name }}</option>{% endfor %}
+    </select>
+    <div class="form-text">Current balance: <span id="depositor_balance">—</span></div>
+  </div>
+
+  <div class="mb-2"><label class="form-label">Cash / Bank account</label>
+    <select name="cash_account_id" class="form-select" required>
+      {% for a in cash_bank %}<option value="{{ a.id }}">{{ a.code }} — {{ a.name }}</option>{% endfor %}
+    </select>
+  </div>
+
+  <div class="mb-2"><label class="form-label">Amount</label><input type="number" step="0.01" name="amount" class="form-control" required></div>
+  <div class="mb-2"><label class="form-label">Narration</label><input name="narration" class="form-control"></div>
+
+  <button class="btn btn-primary">Post</button>
+  <a href="{{ url_for('general.amaano_txn_list') }}" class="btn btn-link">Cancel</a>
+</form>
+
+<script>
+  document.getElementById('depositor_select').addEventListener('change', function () {
+    var opt = this.options[this.selectedIndex];
+    var bal = opt ? opt.getAttribute('data-balance') : null;
+    document.getElementById('depositor_balance').textContent = bal !== null && bal !== '' ? bal : '—';
+  });
+</script>
+{% endblock %}

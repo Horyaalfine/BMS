@@ -14,7 +14,10 @@ from app.models.gl import JournalEntry, JournalLine  # noqa
 from app.models.sales import SalesInvoice, SalesInvoiceLine, Receipt  # noqa
 from app.models.purchase import PurchaseInvoice, PurchaseInvoiceLine  # noqa
 from app.models.stock import StockLedgerEntry, StockTransfer, StockTransferLine  # noqa
-from app.models.general import ExpenseEntry, ExpenseInvoice, FundTransfer  # noqa
+from app.models.general import (  # noqa
+    ExpenseEntry, ExpenseInvoice, FundTransfer, AmaanoTransaction,
+    AMAANO_DEPOSIT, AMAANO_WITHDRAWAL,
+)
 from app.models.returns import SalesReturn, SalesReturnLine, PurchaseReturn, PurchaseReturnLine  # noqa
 from app.models.pipeline import (  # noqa
     Quotation, QuotationLine, SalesOrder, SalesOrderLine,

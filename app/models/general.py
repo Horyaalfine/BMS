@@ -92,3 +92,42 @@ class FundTransfer(db.Model):
     __table_args__ = (
         db.UniqueConstraint("company_id", "number", name="uq_ft_company_number"),
     )
+
+
+AMAANO_DEPOSIT = "deposit"
+AMAANO_WITHDRAWAL = "withdrawal"
+
+
+class AmaanoTransaction(db.Model):
+    """A deposit into, or withdrawal from, a depositor's Amaano balance.
+
+    Amaano is money a customer hands the business for safekeeping because
+    they have no bank of their own — the business acts as an informal
+    bank, and the customer can come back and withdraw it whenever they
+    like. It is always a liability: a deposit increases what the business
+    owes that depositor, a withdrawal reduces it. Never an investment/
+    equity contribution (see Shareholder for that)."""
+
+    __tablename__ = "amaano_transactions"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    number = db.Column(db.String(30), nullable=False)
+    date = db.Column(db.Date, nullable=False, default=datetime.utcnow)
+    depositor_id = db.Column(db.Integer, db.ForeignKey("depositors.id"), nullable=False)
+    txn_type = db.Column(db.String(12), nullable=False)  # deposit / withdrawal
+    cash_account_id = db.Column(db.Integer, db.ForeignKey("accounts.id"), nullable=False)  # bank/cash
+    currency_code = db.Column(db.String(3), nullable=False, default="GBP")
+    fx_rate = db.Column(db.Numeric(18, 6), nullable=False, default=1)
+    amount = db.Column(db.Numeric(18, 2), nullable=False, default=0)
+    narration = db.Column(db.String(250))
+    created_by = db.Column(db.Integer, db.ForeignKey("users.id"))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id"), nullable=True)
+
+    depositor = db.relationship("Depositor")
+    cash_account = db.relationship("Account")
+
+    __table_args__ = (
+        db.UniqueConstraint("company_id", "number", name="uq_amaano_txn_company_number"),
+    )

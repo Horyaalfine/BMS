@@ -5,13 +5,17 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_required, current_user
 
 from app.extensions import db
-from app.models.coa import Account, ACCOUNT_TYPES, CONTROL_SUPPLIER, CONTROL_BANK, CONTROL_CASH
-from app.models.masters import Customer, Item, StockLocation, Supplier
-from app.models.general import ExpenseEntry, ExpenseInvoice, FundTransfer, UNPAID, PAID
+from app.models.coa import Account, ACCOUNT_TYPES, CONTROL_SUPPLIER, CONTROL_BANK, CONTROL_CASH, CONTROL_DEPOSITOR
+from app.models.masters import Customer, Item, StockLocation, Supplier, Depositor
+from app.models.general import (
+    ExpenseEntry, ExpenseInvoice, FundTransfer, UNPAID, PAID,
+    AmaanoTransaction, AMAANO_DEPOSIT, AMAANO_WITHDRAWAL,
+)
 from app.models.gl import JournalEntry
 from app.models.dc_book import DeliveryChallan, DeliveryChallanLine, DC_OPEN, DC_INVOICED, DC_RETURNED
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES, ROLE_WAREHOUSE
 from app.services import gl_service, stock_service
+from app.services.gl_service import partner_balance
 from app.services.numbering import next_number
 from app.utils import require_role, roles_required
 
@@ -224,6 +228,96 @@ def fund_transfer_new():
         return redirect(url_for("general.fund_transfer_list"))
 
     return render_template("general/fund_transfer_form.html", accounts=accounts)
+
+
+# ---------------- Amaano Transactions (depositor deposit/withdrawal) ----------------
+@bp.route("/amaano-transactions")
+@login_required
+def amaano_txn_list():
+    rows = (
+        AmaanoTransaction.query.filter_by(company_id=current_user.company_id)
+        .order_by(AmaanoTransaction.id.desc()).all()
+    )
+    # partner_balance() returns dr - cr; a depositor is credit-normal (we
+    # owe them), so what we actually owe is the negation of that.
+    balances = {
+        d.id: -partner_balance(current_user.company_id, "depositor", d.id)
+        for d in Depositor.query.filter_by(company_id=current_user.company_id).all()
+    }
+    return render_template("general/amaano_txn_list.html", rows=rows, balances=balances)
+
+
+@bp.route("/amaano-transactions/new", methods=["GET", "POST"])
+@login_required
+def amaano_txn_new():
+    depositors = Depositor.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Depositor.name).all()
+    cash_bank = [a for a in _accounts() if a.control_type in (CONTROL_BANK, CONTROL_CASH)]
+    balances = {d.id: -partner_balance(current_user.company_id, "depositor", d.id) for d in depositors}
+
+    if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_ACCOUNTS)
+        depositor_id = int(request.form["depositor_id"])
+        txn_type = request.form.get("txn_type")
+        cash_account_id = int(request.form["cash_account_id"])
+        amount = Decimal(request.form["amount"])
+
+        if txn_type not in (AMAANO_DEPOSIT, AMAANO_WITHDRAWAL):
+            flash("Choose whether this is a deposit or a withdrawal.", "danger")
+            return render_template("general/amaano_txn_form.html", depositors=depositors, cash_bank=cash_bank, balances=balances)
+        if amount <= 0:
+            flash("Amount must be greater than zero.", "danger")
+            return render_template("general/amaano_txn_form.html", depositors=depositors, cash_bank=cash_bank, balances=balances)
+
+        depositor = Depositor.query.filter_by(id=depositor_id, company_id=current_user.company_id).first_or_404()
+        ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_DEPOSITOR).first()
+        if not ctrl:
+            flash("No Amaano control account found — check the Chart of Accounts.", "danger")
+            return render_template("general/amaano_txn_form.html", depositors=depositors, cash_bank=cash_bank, balances=balances)
+
+        if txn_type == AMAANO_WITHDRAWAL:
+            owed = -partner_balance(current_user.company_id, "depositor", depositor_id)
+            if amount > owed:
+                flash(
+                    f"{depositor.name} only has {owed:.2f} in Amaano — cannot withdraw {amount:.2f}.",
+                    "danger",
+                )
+                return render_template("general/amaano_txn_form.html", depositors=depositors, cash_bank=cash_bank, balances=balances)
+
+        txn = AmaanoTransaction(
+            company_id=current_user.company_id,
+            number=next_number(AmaanoTransaction, current_user.company_id, "amaano_txn"),
+            date=datetime.utcnow().date(),
+            depositor_id=depositor_id,
+            txn_type=txn_type,
+            cash_account_id=cash_account_id,
+            amount=amount,
+            narration=request.form.get("narration"),
+            created_by=current_user.id,
+        )
+        db.session.add(txn)
+        db.session.flush()
+
+        memo = f"Amaano {txn_type} {txn.number} — {depositor.name}"
+        if txn_type == AMAANO_DEPOSIT:
+            lines = [
+                gl_service.dr(cash_account_id, amount, memo=memo),
+                gl_service.cr(ctrl.id, amount, partner_type="depositor", partner_id=depositor_id, memo=memo),
+            ]
+        else:
+            lines = [
+                gl_service.dr(ctrl.id, amount, partner_type="depositor", partner_id=depositor_id, memo=memo),
+                gl_service.cr(cash_account_id, amount, memo=memo),
+            ]
+        entry = gl_service.post_journal(
+            current_user.company_id, txn.date, f"amaano_{txn_type}", lines,
+            narration=txn.narration or memo, source_id=txn.id, created_by=current_user.id,
+        )
+        txn.journal_entry_id = entry.id
+        db.session.commit()
+        flash(f"Amaano {txn_type} {txn.number} posted.", "success")
+        return redirect(url_for("general.amaano_txn_list"))
+
+    return render_template("general/amaano_txn_form.html", depositors=depositors, cash_bank=cash_bank, balances=balances)
 
 
 # ---------------- Journal Entry (manual) ----------------

@@ -1451,8 +1451,59 @@ assert b"Amaano Statement" in r.data
 print("56c. Amaano Statement report OK")
 
 coa_html_56 = get("/coa/").data.decode()
-assert "Amaano / Investor Accounts" in coa_html_56
-assert "Depositors / Investor Accounts" not in coa_html_56
-print("56d. Chart of Accounts control account relabelled Amaano / Investor Accounts OK")
+assert "Amaano (Customer Deposits)" in coa_html_56
+assert "Investor Accounts" not in coa_html_56
+print("56d. Chart of Accounts control account relabelled Amaano (Customer Deposits) — not an investment OK")
+
+# 57. Amaano transactions: an existing depositor can take further deposits
+#     and make withdrawals (not just the one-off amount set when the
+#     depositor master record was created), each posting a balanced GL
+#     entry against the Amaano control account (kept entirely separate
+#     from the Trade Debtors/Customers control account — Amaano is a
+#     liability to a depositor, never a sales-ledger/receivable balance),
+#     and a withdrawal beyond the depositor's current balance is rejected.
+#     Uses the currently logged-in (4th/"fourth_id") company's own
+#     depositor "Family Deposit" (dep48_id, owed 1200.00 per 48h) and its
+#     own bank account (bank4_id) — NOT the 1st company's depositor_id/
+#     bank_id, which belong to a different, no-longer-logged-in company.
+r = get("/general/amaano-transactions/new")
+assert r.status_code == 200
+assert b"Deposit (money in)" in r.data and b"Withdrawal (money out)" in r.data
+
+r = post("/general/amaano-transactions/new", {
+    "depositor_id": dep48_id, "txn_type": "deposit",
+    "cash_account_id": bank4_id, "amount": "500", "narration": "Top-up",
+})
+print("57a. Amaano deposit transaction posted OK")
+
+with app.app_context():
+    owed_after_deposit = -_gl5.partner_balance(fourth_id, "depositor", dep48_id)
+assert owed_after_deposit == _D("1700.00"), owed_after_deposit  # 1200 opening + 500 top-up
+print("57b. Depositor balance (amount owed) increased by the new deposit OK")
+
+r = post("/general/amaano-transactions/new", {
+    "depositor_id": dep48_id, "txn_type": "withdrawal",
+    "cash_account_id": bank4_id, "amount": "9999999", "narration": "Too much",
+})
+assert b"only has" in r.data
+with app.app_context():
+    owed_unchanged = -_gl5.partner_balance(fourth_id, "depositor", dep48_id)
+assert owed_unchanged == _D("1700.00"), owed_unchanged
+print("57c. Over-withdrawal beyond the current Amaano balance is rejected OK")
+
+r = post("/general/amaano-transactions/new", {
+    "depositor_id": dep48_id, "txn_type": "withdrawal",
+    "cash_account_id": bank4_id, "amount": "300", "narration": "Partial withdrawal",
+})
+with app.app_context():
+    owed_after_withdrawal = -_gl5.partner_balance(fourth_id, "depositor", dep48_id)
+assert owed_after_withdrawal == _D("1400.00"), owed_after_withdrawal
+print("57d. Withdrawal reduces the amount owed OK")
+
+r = get("/general/amaano-transactions")
+assert r.status_code == 200
+assert b"Deposit" in r.data and b"Withdrawal" in r.data
+assert b"1,400.00" in r.data or b"1400.00" in r.data
+print("57e. Amaano Transactions list shows both entries and the current balance OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")

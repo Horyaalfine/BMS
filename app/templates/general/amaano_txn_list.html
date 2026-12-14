@@ -1,0 +1,27 @@
+{% extends "shared/base.html" %}
+{% block title %}Amaano Transactions{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3>Amaano Transactions</h3>
+  <a href="{{ url_for('general.amaano_txn_new') }}" class="btn btn-primary btn-sm">+ New Amaano transaction</a>
+</div>
+<p class="text-secondary">Deposits and withdrawals against customers' Amaano (held-funds) balances — money the business is holding for them, not an investment in the business.</p>
+<div class="card"><div class="card-body">
+<table class="table table-sm table-hover">
+  <thead><tr><th>No.</th><th>Date</th><th>Depositor</th><th>Type</th><th>Account</th><th class="text-end">Amount</th><th class="text-end">Current balance</th></tr></thead>
+  <tbody>
+  {% for t in rows %}
+    <tr>
+      <td>{{ t.number }}</td>
+      <td>{{ t.date }}</td>
+      <td><a href="{{ url_for('reports.depositor_statement', depositor_id=t.depositor_id) }}">{{ t.depositor.name }}</a></td>
+      <td>{% if t.txn_type == 'deposit' %}<span class="badge text-bg-success">Deposit</span>{% else %}<span class="badge text-bg-secondary">Withdrawal</span>{% endif %}</td>
+      <td>{{ t.cash_account.name }}</td>
+      <td class="text-end">{{ "%.2f"|format(t.amount) }}</td>
+      <td class="text-end">{{ "%.2f"|format(balances.get(t.depositor_id, 0)) }}</td>
+    </tr>
+  {% else %}<tr><td colspan="7" class="text-secondary">No Amaano transactions yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div></div>
+{% endblock %}
