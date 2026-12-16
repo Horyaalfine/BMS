@@ -16,7 +16,11 @@
       <td>{{ "Credit" if inv.is_credit else "Cash" }}</td>
       <td>{{ inv.due_date if inv.is_credit else "" }}</td>
       <td class="text-end">{{ "%.2f"|format(inv.total) }}</td>
-      <td><span class="badge text-bg-{{ 'success' if inv.status=='posted' else 'secondary' }}">{{ inv.status }}</span></td>
+      <td>
+        {% if inv.status == 'cancelled' %}<span class="badge text-bg-danger">Cancelled</span>
+        {% elif inv.status == 'posted' %}<span class="badge text-bg-success">Submitted</span>
+        {% else %}<span class="badge text-bg-secondary">Draft</span>{% endif %}
+      </td>
     </tr>
   {% else %}<tr><td colspan="7" class="text-secondary">No invoices yet.</td></tr>{% endfor %}
   </tbody>

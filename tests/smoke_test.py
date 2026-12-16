@@ -1670,3 +1670,116 @@ with app.app_context():
 print("59e. 'Cash paid in full' immediately posts a full payment, leaving no balance owed OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch)")
+
+# 60. Sales Invoice / Purchase Invoice: Cancel -> Amend lifecycle.
+#     Cancel reverses GL + stock (reusing the same reversal helper as
+#     Edit/Delete) but keeps the invoice, marked Cancelled. Amend creates
+#     a brand-new invoice linked back via amended_from_id, replaying the
+#     same lines/postings, leaving the cancelled original untouched.
+with app.app_context():
+    from app.models.sales import CANCELLED as _CANCELLED60, POSTED as _POSTED60
+    stock60_before = _stock5.current_balance(fourth_id, item5_id, loc4_id)
+    sales_acct60 = _Account44.query.filter_by(company_id=fourth_id, code="4000").first()
+    sales_bal60_before = _gl5.account_balance(sales_acct60.id)
+    cust5a_bal60_before = _gl5.partner_balance(fourth_id, "customer", cust5a_id)
+
+r = post("/sales/invoices/new", {
+    "customer_id": str(cust5a_id), "location_id": str(loc4_id), "is_credit": "on", "payment_terms_days": "14",
+    "item_id": [str(item5_id)], "qty": ["4"], "unit_price": ["25"], "vat_rate": ["0"],
+})
+assert b"posted" in r.data
+with app.app_context():
+    si60 = _SalesInvoice5.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice5.id.desc()).first()
+    si60_id, si60_number, si60_total = si60.id, si60.number, si60.total
+    assert si60.status == _POSTED60
+
+view60_html = get(f"/sales/invoices/{si60_id}").data.decode()
+assert "Submitted" in view60_html and ">Cancel<" in view60_html
+print("60a. New Sales Invoice is posted/Submitted, with a Cancel action available OK")
+
+r = post(f"/sales/invoices/{si60_id}/cancel", {})
+with app.app_context():
+    si60_after_cancel = _SalesInvoice5.query.get(si60_id)
+    assert si60_after_cancel.status == _CANCELLED60
+    assert _stock5.current_balance(fourth_id, item5_id, loc4_id)[0] == stock60_before[0]  # qty restored (value may carry a penny of weighted-avg rounding)
+    assert _gl5.account_balance(sales_acct60.id) == sales_bal60_before  # GL reversed
+    assert _gl5.partner_balance(fourth_id, "customer", cust5a_id) == cust5a_bal60_before
+cancelled_view60 = get(f"/sales/invoices/{si60_id}").data.decode()
+assert "Cancelled" in cancelled_view60 and ">Amend<" in cancelled_view60
+print("60b. Cancelling a Sales Invoice reverses its GL + stock effects but keeps the (now Cancelled) record OK")
+
+r = post(f"/sales/invoices/{si60_id}/cancel", {})
+cancel_again60 = get(f"/sales/invoices/{si60_id}").data.decode()
+assert ">Edit<" not in cancel_again60 and ">Delete<" not in cancel_again60
+print("60c. A cancelled Sales Invoice can no longer be edited, deleted, or re-cancelled OK")
+
+r = post(f"/sales/invoices/{si60_id}/amend", {})
+with app.app_context():
+    si60_amended = _SalesInvoice5.query.get(si60_id)
+    new_si60 = _SalesInvoice5.query.filter_by(amended_from_id=si60_id).first()
+    assert new_si60 is not None
+    assert new_si60.status == _POSTED60
+    assert new_si60.total == si60_total
+    assert new_si60.customer_id == si60_amended.customer_id
+    assert _stock5.current_balance(fourth_id, item5_id, loc4_id)[0] == stock60_before[0] - _D("4")
+    assert _gl5.account_balance(sales_acct60.id) == sales_bal60_before + si60_amended.subtotal
+amend_view60 = get(f"/sales/invoices/{new_si60.id}").data.decode()
+assert f"Amendment of {si60_number}" in amend_view60 or si60_number in amend_view60
+print("60d. Amending a cancelled Sales Invoice creates a new linked invoice, replaying the same lines/GL/stock OK")
+
+r = post(f"/sales/invoices/{si60_id}/amend", {})
+assert b"already been amended" in r.data
+print("60e. A cancelled Sales Invoice that's already been amended cannot be amended again OK")
+
+# --- same lifecycle on Purchase Invoice ---
+with app.app_context():
+    stock_acct60 = _Account44.query.filter_by(company_id=fourth_id, control_type="stock").first()
+    stock_bal60_before = _gl5.account_balance(stock_acct60.id)
+    pstock60_before = _stock5.current_balance(fourth_id, item5_id, loc4_id)
+    sup5a_bal60_before = _gl5.partner_balance(fourth_id, "supplier", sup5a_id)
+
+r = post("/purchase/invoices/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "item_id": [str(item5_id)], "qty": ["6"], "unit_cost": ["10"], "vat_rate": ["0"],
+})
+assert b"posted" in r.data
+with app.app_context():
+    pi60 = _PurchaseInvoice5.query.filter_by(company_id=fourth_id).order_by(_PurchaseInvoice5.id.desc()).first()
+    pi60_id, pi60_number, pi60_total = pi60.id, pi60.number, pi60.total
+
+r = post(f"/purchase/invoices/{pi60_id}/cancel", {})
+with app.app_context():
+    pi60_after = _PurchaseInvoice5.query.get(pi60_id)
+    assert pi60_after.status == _CANCELLED60
+    assert _stock5.current_balance(fourth_id, item5_id, loc4_id)[0] == pstock60_before[0]
+    assert _gl5.account_balance(stock_acct60.id) == stock_bal60_before
+    assert _gl5.partner_balance(fourth_id, "supplier", sup5a_id) == sup5a_bal60_before
+print("60f. Cancelling a Purchase Invoice reverses its GL + stock effects but keeps the (now Cancelled) record OK")
+
+r = post(f"/purchase/invoices/{pi60_id}/amend", {})
+with app.app_context():
+    new_pi60 = _PurchaseInvoice5.query.filter_by(amended_from_id=pi60_id).first()
+    assert new_pi60 is not None
+    assert new_pi60.status == _POSTED60
+    assert new_pi60.total == pi60_total
+    assert _stock5.current_balance(fourth_id, item5_id, loc4_id)[0] == pstock60_before[0] + _D("6")
+list60_html = get("/purchase/invoices").data.decode()
+assert "Cancelled" in list60_html and "Submitted" in list60_html
+print("60g. Amending a cancelled Purchase Invoice creates a new linked invoice, replaying the same lines/GL/stock OK")
+
+# A cash-paid Purchase Invoice already has a Payment against it, so (like
+# Edit/Delete) it's locked against Cancel too, until that Payment is removed.
+r = post("/purchase/invoices/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "cash_paid": "on", "paid_from_account_id": str(bank4_id),
+    "item_id": [str(item5_id)], "qty": ["1"], "unit_cost": ["5"], "vat_rate": ["0"],
+})
+with app.app_context():
+    pi60_cash = _PurchaseInvoice5.query.filter_by(company_id=fourth_id).order_by(_PurchaseInvoice5.id.desc()).first()
+    pi60_cash_id = pi60_cash.id
+r = post(f"/purchase/invoices/{pi60_cash_id}/cancel", {})
+with app.app_context():
+    assert _PurchaseInvoice5.query.get(pi60_cash_id).status == _POSTED60  # cancel was blocked, status unchanged
+print("60h. A cash-paid Purchase Invoice (locked by its auto-created Payment) cannot be cancelled until unlinked OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle)")

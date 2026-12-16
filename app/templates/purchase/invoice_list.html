@@ -33,7 +33,8 @@
       <select name="status" class="form-select form-select-sm">
         <option value="">All</option>
         <option value="draft" {{ "selected" if filters.status == "draft" }}>Draft</option>
-        <option value="posted" {{ "selected" if filters.status == "posted" }}>Posted</option>
+        <option value="posted" {{ "selected" if filters.status == "posted" }}>Submitted</option>
+        <option value="cancelled" {{ "selected" if filters.status == "cancelled" }}>Cancelled</option>
       </select>
     </div>
     <div class="col-md-2">
@@ -64,7 +65,7 @@
 <table class="table table-sm table-hover align-middle">
   <thead>
     <tr>
-      <th>Invoice No.</th><th>PO No.</th><th>Supplier</th><th>Status</th><th>Date</th><th>Due Date</th>
+      <th>Invoice No.</th><th>PO No.</th><th>Supplier</th><th>Doc Status</th><th>Payment Status</th><th>Date</th><th>Due Date</th>
       <th class="text-end">Net Total</th><th class="text-end">Paid Amount</th><th class="text-end">Balance Due</th><th>Age</th>
     </tr>
   </thead>
@@ -77,6 +78,11 @@
       <td class="text-secondary">{{ po_number_by_invoice.get(inv.id, "—") }}</td>
       <td>{{ inv.supplier.name }}</td>
       <td>
+        {% if inv.status == 'cancelled' %}<span class="badge text-bg-danger">Cancelled</span>
+        {% elif inv.status == 'posted' %}<span class="badge text-bg-success">Submitted</span>
+        {% else %}<span class="badge text-bg-secondary">Draft</span>{% endif %}
+      </td>
+      <td>
         {% if pstat == "paid" %}<span class="badge text-bg-success">Paid</span>
         {% elif pstat == "partial" %}<span class="badge text-bg-warning">Partially Paid</span>
         {% else %}<span class="badge text-bg-secondary">Unpaid</span>{% endif %}
@@ -88,7 +94,7 @@
       <td class="text-end">{{ "%.2f"|format(inv.total - paid) }}</td>
       <td class="text-secondary small">{{ age_label(inv.created_at or inv.date) }}</td>
     </tr>
-  {% else %}<tr><td colspan="10" class="text-secondary">No purchase invoices match these filters.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="11" class="text-secondary">No purchase invoices match these filters.</td></tr>{% endfor %}
   </tbody>
 </table>
 </div></div>

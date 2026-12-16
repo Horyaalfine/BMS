@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 from app.extensions import db
-from app.models.sales import DRAFT, POSTED  # noqa: F401 (re-exported for blueprints)
+from app.models.sales import DRAFT, POSTED, CANCELLED  # noqa: F401 (re-exported for blueprints)
 
 PURCHASE_TYPE_LOCAL = "local"
 PURCHASE_TYPE_IMPORT = "import"
@@ -27,6 +27,7 @@ class PurchaseInvoice(db.Model):
     total = db.Column(db.Numeric(18, 2), default=0)
     status = db.Column(db.String(20), default=DRAFT)
     narration = db.Column(db.String(250))
+    amended_from_id = db.Column(db.Integer, db.ForeignKey("purchase_invoices.id"), nullable=True)
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id"), nullable=True)
@@ -34,6 +35,13 @@ class PurchaseInvoice(db.Model):
     supplier = db.relationship("Supplier")
     location = db.relationship("StockLocation")
     lines = db.relationship("PurchaseInvoiceLine", backref="invoice", cascade="all, delete-orphan")
+    amended_from = db.relationship("PurchaseInvoice", remote_side=[id], foreign_keys=[amended_from_id])
+
+    @property
+    def amended_to(self):
+        """The newer invoice that amended this one, if it has been
+        cancelled and amended — None otherwise."""
+        return PurchaseInvoice.query.filter_by(amended_from_id=self.id).first()
 
     __table_args__ = (
         db.UniqueConstraint("company_id", "number", name="uq_pi_company_number"),

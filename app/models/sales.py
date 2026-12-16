@@ -24,6 +24,7 @@ class SalesInvoice(db.Model):
     total = db.Column(db.Numeric(18, 2), default=0)
     status = db.Column(db.String(20), default=DRAFT)
     narration = db.Column(db.String(250))
+    amended_from_id = db.Column(db.Integer, db.ForeignKey("sales_invoices.id"), nullable=True)
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id"), nullable=True)
@@ -31,6 +32,13 @@ class SalesInvoice(db.Model):
     customer = db.relationship("Customer")
     location = db.relationship("StockLocation")
     lines = db.relationship("SalesInvoiceLine", backref="invoice", cascade="all, delete-orphan")
+    amended_from = db.relationship("SalesInvoice", remote_side=[id], foreign_keys=[amended_from_id])
+
+    @property
+    def amended_to(self):
+        """The newer invoice that amended this one, if it has been
+        cancelled and amended — None otherwise."""
+        return SalesInvoice.query.filter_by(amended_from_id=self.id).first()
 
     __table_args__ = (
         db.UniqueConstraint("company_id", "number", name="uq_si_company_number"),

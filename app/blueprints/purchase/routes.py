@@ -11,7 +11,7 @@ from app.models.coa import Account, CONTROL_SUPPLIER, CONTROL_STOCK, CONTROL_BAN
 from app.models.gl import JournalEntry
 from app.models.masters import Supplier, Item, StockLocation
 from app.models.purchase import (
-    PurchaseInvoice, PurchaseInvoiceLine, Payment, POSTED, DRAFT,
+    PurchaseInvoice, PurchaseInvoiceLine, Payment, POSTED, DRAFT, CANCELLED,
     PURCHASE_TYPE_LOCAL, PURCHASE_TYPE_IMPORT,
 )
 from app.models.returns import PurchaseReturn, PurchaseReturnLine
@@ -480,6 +480,115 @@ def invoice_delete(invoice_id):
     db.session.commit()
     flash(f"Purchase invoice {number} deleted. Its ledger and stock effects have been reversed.", "success")
     return redirect(url_for("purchase.invoice_list"))
+
+
+@bp.route("/invoices/<int:invoice_id>/cancel", methods=["POST"])
+@login_required
+def invoice_cancel(invoice_id):
+    require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
+    invoice = PurchaseInvoice.query.filter_by(id=invoice_id, company_id=current_user.company_id).first_or_404()
+    if invoice.status == CANCELLED:
+        flash(f"Purchase invoice {invoice.number} is already cancelled.", "warning")
+        return redirect(url_for("purchase.invoice_view", invoice_id=invoice.id))
+    if _purchase_invoice_in_use(invoice_id):
+        flash("This invoice has a payment or return against it, so it cannot be cancelled until those are removed.", "danger")
+        return redirect(url_for("purchase.invoice_view", invoice_id=invoice.id))
+
+    _reverse_purchase_invoice_postings(invoice, "Cancellation reversal of")
+    invoice.status = CANCELLED
+    db.session.commit()
+    flash(f"Purchase invoice {invoice.number} cancelled. Its ledger and stock effects have been reversed; the invoice itself is kept for your records.", "success")
+    return redirect(url_for("purchase.invoice_view", invoice_id=invoice.id))
+
+
+@bp.route("/invoices/<int:invoice_id>/amend", methods=["POST"])
+@login_required
+def invoice_amend(invoice_id):
+    require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
+    original = PurchaseInvoice.query.filter_by(id=invoice_id, company_id=current_user.company_id).first_or_404()
+    if original.status != CANCELLED:
+        flash("Only a cancelled invoice can be amended.", "danger")
+        return redirect(url_for("purchase.invoice_view", invoice_id=original.id))
+    if original.amended_to is not None:
+        flash(f"Purchase invoice {original.number} has already been amended (see {original.amended_to.number}).", "warning")
+        return redirect(url_for("purchase.invoice_view", invoice_id=original.id))
+
+    new_invoice = PurchaseInvoice(
+        company_id=current_user.company_id,
+        number=next_number(PurchaseInvoice, current_user.company_id, "purchase_invoice"),
+        supplier_ref=original.supplier_ref,
+        date=datetime.utcnow().date(),
+        supplier_id=original.supplier_id,
+        location_id=original.location_id,
+        currency_code=original.currency_code,
+        fx_rate=original.fx_rate,
+        purchase_type=original.purchase_type,
+        payment_terms_days=original.payment_terms_days,
+        transport_amount=original.transport_amount,
+        other_charges=original.other_charges,
+        narration=f"Amendment of {original.number}" + (f" — {original.narration}" if original.narration else ""),
+        amended_from_id=original.id,
+        created_by=current_user.id,
+    )
+    db.session.add(new_invoice)
+    db.session.flush()
+
+    line_data = []
+    subtotal = Decimal("0")
+    vat_total = Decimal("0")
+    for line in original.lines:
+        line_data.append({
+            "item_id": line.item_id, "qty": line.qty, "cost": line.unit_cost,
+            "vat_rate": line.vat_rate, "amount": line.amount, "landed_unit_cost": line.landed_unit_cost,
+        })
+        subtotal += line.amount
+        vat_total += line.amount * (line.vat_rate or 0) / 100
+        db.session.add(PurchaseInvoiceLine(
+            invoice_id=new_invoice.id, item_id=line.item_id, qty=line.qty, unit_cost=line.unit_cost,
+            vat_rate=line.vat_rate, amount=line.amount, landed_unit_cost=line.landed_unit_cost,
+        ))
+        base_landed_cost = line.landed_unit_cost * new_invoice.fx_rate
+        stock_service.move_stock(
+            current_user.company_id, line.item_id, new_invoice.location_id, "in", "purchase_receipt",
+            line.qty, base_landed_cost, source_id=new_invoice.id,
+        )
+
+    extra_landed = (new_invoice.transport_amount or Decimal("0")) + (new_invoice.other_charges or Decimal("0"))
+    total = subtotal + vat_total + extra_landed
+    new_invoice.subtotal = subtotal
+    new_invoice.vat_amount = vat_total
+    new_invoice.total = total
+    new_invoice.status = POSTED
+
+    supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
+    stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
+    nonstock_acct = Account.query.filter_by(company_id=current_user.company_id, code="5050").first()
+    vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
+
+    stock_value, nonstock_value = _split_stock_vs_nonstock_value(line_data, new_invoice.fx_rate)
+    base_vat = vat_total * new_invoice.fx_rate
+
+    lines = []
+    if stock_value:
+        lines.append(gl_service.dr(stock_acct.id, stock_value, memo=f"Goods received {new_invoice.number} (amendment of {original.number})"))
+    if nonstock_value:
+        lines.append(gl_service.dr(nonstock_acct.id, nonstock_value, memo=f"Non-stock purchase {new_invoice.number} (amendment)"))
+    if base_vat:
+        lines.append(gl_service.dr(vat_input.id, base_vat, memo=f"VAT on {new_invoice.number} (amendment)"))
+    lines.append(gl_service.cr(
+        supplier_ctrl.id, total, currency_code=new_invoice.currency_code, fx_rate=new_invoice.fx_rate,
+        partner_type="supplier", partner_id=new_invoice.supplier_id, memo=f"Purchase invoice {new_invoice.number} (amendment of {original.number})",
+    ))
+    entry = gl_service.post_journal(
+        current_user.company_id, new_invoice.date, "purchase_invoice", lines,
+        narration=f"Purchase invoice {new_invoice.number} (amendment of {original.number})",
+        source_id=new_invoice.id, created_by=current_user.id,
+    )
+    new_invoice.journal_entry_id = entry.id
+
+    db.session.commit()
+    flash(f"Purchase invoice {original.number} amended as new invoice {new_invoice.number}.", "success")
+    return redirect(url_for("purchase.invoice_view", invoice_id=new_invoice.id))
 
 
 # ---------------- Supplier Payment ----------------

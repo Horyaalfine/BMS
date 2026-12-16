@@ -6,9 +6,9 @@ from flask_login import login_required, current_user
 
 from app.extensions import db
 from app.models.coa import Account, CONTROL_CUSTOMER, CONTROL_BANK, CONTROL_CASH, CONTROL_STOCK
-from app.models.gl import JournalEntry
+from app.models.gl import JournalEntry, DR
 from app.models.masters import Customer, Item, StockLocation
-from app.models.sales import SalesInvoice, SalesInvoiceLine, Receipt, DRAFT, POSTED
+from app.models.sales import SalesInvoice, SalesInvoiceLine, Receipt, DRAFT, POSTED, CANCELLED
 from app.models.returns import SalesReturn, SalesReturnLine
 from app.models.pipeline import ProformaInvoice, ProformaInvoiceLine, OPEN, CONVERTED
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES
@@ -45,6 +45,23 @@ def _reverse_sales_invoice_postings(invoice, reason):
             invoice.company_id, line.item_id, invoice.location_id, "in", "sale_reversal",
             line.qty, line.unit_cost, source_id=invoice.id,
         )
+
+
+def _original_header_debit_account_id(invoice):
+    """The account debited for the invoice's full total in its original
+    (possibly now-reversed) journal entry — i.e. the customer control
+    account for a credit sale, or whichever bank/cash account was used
+    for a cash sale. Used by Amend to replay the same payment side
+    without the invoice itself having to store a payment account."""
+    if not invoice.journal_entry_id:
+        return None
+    entry = JournalEntry.query.get(invoice.journal_entry_id)
+    if not entry:
+        return None
+    for jl in entry.lines:
+        if jl.side == DR and jl.base_amount == invoice.total:
+            return jl.account_id
+    return None
 
 
 # ---------------- Sales Invoice ----------------
@@ -313,6 +330,113 @@ def invoice_delete(invoice_id):
     db.session.commit()
     flash(f"Sales invoice {number} deleted. Its ledger and stock effects have been reversed.", "success")
     return redirect(url_for("sales.invoice_list"))
+
+
+@bp.route("/invoices/<int:invoice_id>/cancel", methods=["POST"])
+@login_required
+def invoice_cancel(invoice_id):
+    require_role(ROLE_ADMIN, ROLE_SALES)
+    invoice = SalesInvoice.query.filter_by(id=invoice_id, company_id=current_user.company_id).first_or_404()
+    if invoice.status == CANCELLED:
+        flash(f"Sales invoice {invoice.number} is already cancelled.", "warning")
+        return redirect(url_for("sales.invoice_view", invoice_id=invoice.id))
+    if _sales_invoice_in_use(invoice_id):
+        flash("This invoice has a receipt or return against it, so it cannot be cancelled until those are removed.", "danger")
+        return redirect(url_for("sales.invoice_view", invoice_id=invoice.id))
+
+    _reverse_sales_invoice_postings(invoice, "Cancellation reversal of")
+    invoice.status = CANCELLED
+    db.session.commit()
+    flash(f"Sales invoice {invoice.number} cancelled. Its ledger and stock effects have been reversed; the invoice itself is kept for your records.", "success")
+    return redirect(url_for("sales.invoice_view", invoice_id=invoice.id))
+
+
+@bp.route("/invoices/<int:invoice_id>/amend", methods=["POST"])
+@login_required
+def invoice_amend(invoice_id):
+    require_role(ROLE_ADMIN, ROLE_SALES)
+    original = SalesInvoice.query.filter_by(id=invoice_id, company_id=current_user.company_id).first_or_404()
+    if original.status != CANCELLED:
+        flash("Only a cancelled invoice can be amended.", "danger")
+        return redirect(url_for("sales.invoice_view", invoice_id=original.id))
+    if original.amended_to is not None:
+        flash(f"Sales invoice {original.number} has already been amended (see {original.amended_to.number}).", "warning")
+        return redirect(url_for("sales.invoice_view", invoice_id=original.id))
+
+    payment_account_id = _original_header_debit_account_id(original)
+    if not original.is_credit and not payment_account_id:
+        flash("Could not determine the original cash/bank account for this cash sale, so it can't be amended automatically. Raise a new sales invoice instead.", "danger")
+        return redirect(url_for("sales.invoice_view", invoice_id=original.id))
+
+    new_invoice = SalesInvoice(
+        company_id=current_user.company_id,
+        number=next_number(SalesInvoice, current_user.company_id, "sales_invoice"),
+        date=datetime.utcnow().date(),
+        customer_id=original.customer_id,
+        location_id=original.location_id,
+        is_credit=original.is_credit,
+        payment_terms_days=original.payment_terms_days,
+        narration=f"Amendment of {original.number}" + (f" — {original.narration}" if original.narration else ""),
+        amended_from_id=original.id,
+        created_by=current_user.id,
+    )
+    db.session.add(new_invoice)
+    db.session.flush()
+
+    subtotal = Decimal("0")
+    vat_total = Decimal("0")
+    cogs_total = Decimal("0")
+
+    for line in original.lines:
+        stock_entry = stock_service.move_stock(
+            current_user.company_id, line.item_id, new_invoice.location_id, "out", "sale",
+            line.qty, None, source_id=new_invoice.id,
+        )
+        if stock_entry:
+            cogs_total += stock_entry.value
+        db.session.add(SalesInvoiceLine(
+            invoice_id=new_invoice.id, item_id=line.item_id, qty=line.qty, unit_price=line.unit_price,
+            unit_cost=stock_entry.unit_cost if stock_entry else line.unit_cost,
+            vat_rate=line.vat_rate, amount=line.amount,
+        ))
+        subtotal += line.amount
+        vat_total += line.amount * (line.vat_rate or 0) / 100
+
+    total = subtotal + vat_total
+    new_invoice.subtotal = subtotal
+    new_invoice.vat_amount = vat_total
+    new_invoice.total = total
+    new_invoice.status = POSTED
+
+    customer_ctrl = _control_account(CONTROL_CUSTOMER)
+    sales_acct = Account.query.filter_by(company_id=current_user.company_id, code="4000").first()
+    vat_output = Account.query.filter_by(company_id=current_user.company_id, code="2200").first()
+    cogs_acct = Account.query.filter_by(company_id=current_user.company_id, code="5000").first()
+    stock_acct = _control_account(CONTROL_STOCK)
+
+    header_account_id = payment_account_id or (customer_ctrl.id if new_invoice.is_credit else None)
+    lines = []
+    if new_invoice.is_credit:
+        lines.append(gl_service.dr(header_account_id or customer_ctrl.id, total, partner_type="customer", partner_id=new_invoice.customer_id, memo=f"Sales invoice {new_invoice.number} (amendment of {original.number})"))
+    else:
+        lines.append(gl_service.dr(header_account_id, total, memo=f"Cash sale {new_invoice.number} (amendment of {original.number})"))
+    lines.append(gl_service.cr(sales_acct.id, subtotal, memo=f"Sales invoice {new_invoice.number} (amendment)"))
+    if vat_total:
+        lines.append(gl_service.cr(vat_output.id, vat_total, memo=f"VAT on {new_invoice.number} (amendment)"))
+    if cogs_total:
+        lines.append(gl_service.dr(cogs_acct.id, cogs_total, memo=f"COGS {new_invoice.number} (amendment)"))
+        lines.append(gl_service.cr(stock_acct.id, cogs_total, memo=f"Stock issued {new_invoice.number} (amendment)"))
+
+    entry = gl_service.post_journal(
+        current_user.company_id, new_invoice.date, "sales_invoice", lines,
+        narration=f"Sales invoice {new_invoice.number} (amendment of {original.number})",
+        source_id=new_invoice.id, created_by=current_user.id,
+    )
+    new_invoice.journal_entry_id = entry.id
+
+    db.session.commit()
+    flash(f"Sales invoice {original.number} amended as new invoice {new_invoice.number}.", "success")
+    return redirect(url_for("sales.invoice_view", invoice_id=new_invoice.id))
 
 
 # ---------------- Receipt Entry ----------------
