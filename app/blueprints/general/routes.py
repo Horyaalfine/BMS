@@ -11,6 +11,7 @@ from app.models.general import (
     ExpenseEntry, ExpenseInvoice, FundTransfer, UNPAID, PAID,
     AmaanoTransaction, AMAANO_DEPOSIT, AMAANO_WITHDRAWAL,
 )
+from app.models.sales import POSTED, CANCELLED
 from app.models.gl import JournalEntry
 from app.models.dc_book import DeliveryChallan, DeliveryChallanLine, DC_OPEN, DC_INVOICED, DC_RETURNED
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES, ROLE_WAREHOUSE
@@ -76,6 +77,63 @@ def expense_new():
         return redirect(url_for("general.expense_list"))
 
     return render_template("general/expense_form.html", accounts=accounts)
+
+
+@bp.route("/expenses/<int:expense_id>/cancel", methods=["POST"])
+@login_required
+@roles_required(ROLE_ADMIN, ROLE_ACCOUNTS)
+def expense_cancel(expense_id):
+    expense = ExpenseEntry.query.filter_by(id=expense_id, company_id=current_user.company_id).first_or_404()
+    if expense.status == CANCELLED:
+        flash("This expense is already cancelled.", "warning")
+        return redirect(url_for("general.expense_list"))
+    entry = JournalEntry.query.get(expense.journal_entry_id) if expense.journal_entry_id else None
+    if entry and not entry.is_reversed:
+        gl_service.reverse_journal(entry, narration=f"Cancel expense {expense.number}", created_by=current_user.id)
+    expense.status = CANCELLED
+    db.session.commit()
+    flash(f"Expense {expense.number} cancelled.", "success")
+    return redirect(url_for("general.expense_list"))
+
+
+@bp.route("/expenses/<int:expense_id>/amend", methods=["POST"])
+@login_required
+@roles_required(ROLE_ADMIN, ROLE_ACCOUNTS)
+def expense_amend(expense_id):
+    original = ExpenseEntry.query.filter_by(id=expense_id, company_id=current_user.company_id).first_or_404()
+    if original.status != CANCELLED:
+        flash("Only a cancelled expense can be amended.", "danger")
+        return redirect(url_for("general.expense_list"))
+    if original.amended_to is not None:
+        flash("This expense has already been amended.", "warning")
+        return redirect(url_for("general.expense_list"))
+
+    expense = ExpenseEntry(
+        company_id=current_user.company_id,
+        number=next_number(ExpenseEntry, current_user.company_id, "expense"),
+        date=datetime.utcnow().date(),
+        expense_account_id=original.expense_account_id,
+        paid_from_account_id=original.paid_from_account_id,
+        amount=original.amount,
+        narration=original.narration,
+        created_by=current_user.id,
+        amended_from_id=original.id,
+    )
+    db.session.add(expense)
+    db.session.flush()
+
+    lines = [
+        gl_service.dr(expense.expense_account_id, expense.amount, memo=f"Expense {expense.number}"),
+        gl_service.cr(expense.paid_from_account_id, expense.amount, memo=f"Expense {expense.number}"),
+    ]
+    entry = gl_service.post_journal(
+        current_user.company_id, expense.date, "expense", lines,
+        narration=expense.narration or f"Expense {expense.number}", source_id=expense.id, created_by=current_user.id,
+    )
+    expense.journal_entry_id = entry.id
+    db.session.commit()
+    flash(f"Expense {expense.number} created as amendment of {original.number}.", "success")
+    return redirect(url_for("general.expense_list"))
 
 
 # ---------------- Expense Invoice (bill payable later) ----------------
@@ -230,6 +288,63 @@ def fund_transfer_new():
     return render_template("general/fund_transfer_form.html", accounts=accounts)
 
 
+@bp.route("/fund-transfers/<int:ft_id>/cancel", methods=["POST"])
+@login_required
+@roles_required(ROLE_ADMIN, ROLE_ACCOUNTS)
+def fund_transfer_cancel(ft_id):
+    ft = FundTransfer.query.filter_by(id=ft_id, company_id=current_user.company_id).first_or_404()
+    if ft.status == CANCELLED:
+        flash("This fund transfer is already cancelled.", "warning")
+        return redirect(url_for("general.fund_transfer_list"))
+    entry = JournalEntry.query.get(ft.journal_entry_id) if ft.journal_entry_id else None
+    if entry and not entry.is_reversed:
+        gl_service.reverse_journal(entry, narration=f"Cancel fund transfer {ft.number}", created_by=current_user.id)
+    ft.status = CANCELLED
+    db.session.commit()
+    flash(f"Fund transfer {ft.number} cancelled.", "success")
+    return redirect(url_for("general.fund_transfer_list"))
+
+
+@bp.route("/fund-transfers/<int:ft_id>/amend", methods=["POST"])
+@login_required
+@roles_required(ROLE_ADMIN, ROLE_ACCOUNTS)
+def fund_transfer_amend(ft_id):
+    original = FundTransfer.query.filter_by(id=ft_id, company_id=current_user.company_id).first_or_404()
+    if original.status != CANCELLED:
+        flash("Only a cancelled fund transfer can be amended.", "danger")
+        return redirect(url_for("general.fund_transfer_list"))
+    if original.amended_to is not None:
+        flash("This fund transfer has already been amended.", "warning")
+        return redirect(url_for("general.fund_transfer_list"))
+
+    ft = FundTransfer(
+        company_id=current_user.company_id,
+        number=next_number(FundTransfer, current_user.company_id, "fund_transfer"),
+        date=datetime.utcnow().date(),
+        from_account_id=original.from_account_id,
+        to_account_id=original.to_account_id,
+        amount=original.amount,
+        narration=original.narration,
+        created_by=current_user.id,
+        amended_from_id=original.id,
+    )
+    db.session.add(ft)
+    db.session.flush()
+
+    lines = [
+        gl_service.dr(ft.to_account_id, ft.amount, memo=f"Fund transfer {ft.number}"),
+        gl_service.cr(ft.from_account_id, ft.amount, memo=f"Fund transfer {ft.number}"),
+    ]
+    entry = gl_service.post_journal(
+        current_user.company_id, ft.date, "fund_transfer", lines,
+        narration=ft.narration or f"Fund transfer {ft.number}", source_id=ft.id, created_by=current_user.id,
+    )
+    ft.journal_entry_id = entry.id
+    db.session.commit()
+    flash(f"Fund transfer {ft.number} created as amendment of {original.number}.", "success")
+    return redirect(url_for("general.fund_transfer_list"))
+
+
 # ---------------- Amaano Transactions (depositor deposit/withdrawal) ----------------
 @bp.route("/amaano-transactions")
 @login_required
@@ -365,6 +480,22 @@ def journal_new():
             return redirect(url_for("general.journal_new"))
 
     return render_template("general/journal_form.html", accounts=accounts)
+
+
+@bp.route("/journals/<int:entry_id>/cancel", methods=["POST"])
+@login_required
+@roles_required(ROLE_ADMIN, ROLE_ACCOUNTS)
+def journal_cancel(entry_id):
+    entry = JournalEntry.query.filter_by(
+        id=entry_id, company_id=current_user.company_id, source_type="manual"
+    ).first_or_404()
+    if entry.is_reversed:
+        flash("This journal entry is already cancelled.", "warning")
+        return redirect(url_for("general.journal_list"))
+    gl_service.reverse_journal(entry, narration=f"Cancel journal entry {entry.number}", created_by=current_user.id)
+    db.session.commit()
+    flash(f"Journal entry {entry.number} cancelled.", "success")
+    return redirect(url_for("general.journal_list"))
 
 
 # ---------------- DC Book (Delivery Challan) ----------------

@@ -1,5 +1,6 @@
 from datetime import datetime
 from app.extensions import db
+from app.models.sales import POSTED, CANCELLED
 
 
 class ExpenseEntry(db.Model):
@@ -18,13 +19,20 @@ class ExpenseEntry(db.Model):
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id"), nullable=True)
+    status = db.Column(db.String(20), nullable=False, default=POSTED)
+    amended_from_id = db.Column(db.Integer, db.ForeignKey("expense_entries.id"), nullable=True)
 
     expense_account = db.relationship("Account", foreign_keys=[expense_account_id])
     paid_from_account = db.relationship("Account", foreign_keys=[paid_from_account_id])
+    amended_from = db.relationship("ExpenseEntry", remote_side=[id])
 
     __table_args__ = (
         db.UniqueConstraint("company_id", "number", name="uq_expense_company_number"),
     )
+
+    @property
+    def amended_to(self):
+        return ExpenseEntry.query.filter_by(amended_from_id=self.id).first()
 
 
 UNPAID = "unpaid"
@@ -85,13 +93,20 @@ class FundTransfer(db.Model):
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id"), nullable=True)
+    status = db.Column(db.String(20), nullable=False, default=POSTED)
+    amended_from_id = db.Column(db.Integer, db.ForeignKey("fund_transfers.id"), nullable=True)
 
     from_account = db.relationship("Account", foreign_keys=[from_account_id])
     to_account = db.relationship("Account", foreign_keys=[to_account_id])
+    amended_from = db.relationship("FundTransfer", remote_side=[id])
 
     __table_args__ = (
         db.UniqueConstraint("company_id", "number", name="uq_ft_company_number"),
     )
+
+    @property
+    def amended_to(self):
+        return FundTransfer.query.filter_by(amended_from_id=self.id).first()
 
 
 AMAANO_DEPOSIT = "deposit"

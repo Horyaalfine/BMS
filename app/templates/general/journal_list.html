@@ -7,11 +7,29 @@
 </div>
 <div class="card"><div class="card-body">
 <table class="table table-sm table-hover">
-  <thead><tr><th>No.</th><th>Date</th><th>Narration</th><th class="text-end">Debit</th><th class="text-end">Credit</th></tr></thead>
+  <thead><tr><th>No.</th><th>Date</th><th>Narration</th><th class="text-end">Debit</th><th class="text-end">Credit</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {% for j in rows %}
-    <tr><td>{{ j.number }}</td><td>{{ j.date }}</td><td>{{ j.narration or "" }}</td><td class="text-end">{{ "%.2f"|format(j.total_debit()) }}</td><td class="text-end">{{ "%.2f"|format(j.total_credit()) }}</td></tr>
-  {% else %}<tr><td colspan="5" class="text-secondary">No journal entries yet.</td></tr>{% endfor %}
+    <tr>
+      <td>{{ j.number }}</td>
+      <td>{{ j.date }}</td>
+      <td>{{ j.narration or "" }}</td>
+      <td class="text-end">{{ "%.2f"|format(j.total_debit()) }}</td>
+      <td class="text-end">{{ "%.2f"|format(j.total_credit()) }}</td>
+      <td>
+        {% if j.is_reversed %}<span class="badge bg-danger">Cancelled</span>
+        {% else %}<span class="badge bg-success">Submitted</span>{% endif %}
+      </td>
+      <td class="text-end">
+        {% if not j.is_reversed %}
+          <form method="post" action="{{ url_for('general.journal_cancel', entry_id=j.id) }}" class="d-inline" onsubmit="return confirm('Cancel this journal entry?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-outline-danger">Cancel</button>
+          </form>
+        {% endif %}
+      </td>
+    </tr>
+  {% else %}<tr><td colspan="7" class="text-secondary">No journal entries yet.</td></tr>{% endfor %}
   </tbody>
 </table>
 </div></div>

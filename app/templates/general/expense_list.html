@@ -7,11 +7,36 @@
 </div>
 <div class="card"><div class="card-body">
 <table class="table table-sm table-hover">
-  <thead><tr><th>No.</th><th>Date</th><th>Expense account</th><th>Paid from</th><th class="text-end">Amount</th></tr></thead>
+  <thead><tr><th>No.</th><th>Date</th><th>Expense account</th><th>Paid from</th><th class="text-end">Amount</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {% for e in rows %}
-    <tr><td>{{ e.number }}</td><td>{{ e.date }}</td><td>{{ e.expense_account.name }}</td><td>{{ e.paid_from_account.name }}</td><td class="text-end">{{ "%.2f"|format(e.amount) }}</td></tr>
-  {% else %}<tr><td colspan="5" class="text-secondary">No expenses yet.</td></tr>{% endfor %}
+    <tr>
+      <td>{{ e.number }}{% if e.amended_from_id %} <span class="text-secondary small">(amendment)</span>{% endif %}</td>
+      <td>{{ e.date }}</td>
+      <td>{{ e.expense_account.name }}</td>
+      <td>{{ e.paid_from_account.name }}</td>
+      <td class="text-end">{{ "%.2f"|format(e.amount) }}</td>
+      <td>
+        {% if e.status == "cancelled" %}<span class="badge bg-danger">Cancelled</span>
+        {% else %}<span class="badge bg-success">Submitted</span>{% endif %}
+      </td>
+      <td class="text-end">
+        {% if e.status != "cancelled" %}
+          <form method="post" action="{{ url_for('general.expense_cancel', expense_id=e.id) }}" class="d-inline" onsubmit="return confirm('Cancel this expense?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-outline-danger">Cancel</button>
+          </form>
+        {% elif e.amended_to %}
+          <span class="text-secondary small">Amended ({{ e.amended_to.number }})</span>
+        {% else %}
+          <form method="post" action="{{ url_for('general.expense_amend', expense_id=e.id) }}" class="d-inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-outline-secondary">Amend</button>
+          </form>
+        {% endif %}
+      </td>
+    </tr>
+  {% else %}<tr><td colspan="7" class="text-secondary">No expenses yet.</td></tr>{% endfor %}
   </tbody>
 </table>
 </div></div>

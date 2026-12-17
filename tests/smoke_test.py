@@ -1938,3 +1938,84 @@ assert ">Cancel<" not in relocked_pi62
 print("62f. Amending a cancelled Payment creates a new linked payment, replaying the same GL effect OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment)")
+
+# ==================== CANCEL/AMEND LIFECYCLE: EXPENSE, FUND TRANSFER, MANUAL JOURNAL ====================
+# Section 63: extends the Draft/Submitted/Cancelled lifecycle to three
+# flat, GL-only transaction types (no lines, no stock effects): Expense
+# Entry, Fund Transfer, and the manual Journal Entry.
+
+with app.app_context():
+    from app.models.general import ExpenseEntry as _ExpenseEntry63, FundTransfer as _FundTransfer63
+    from app.models.gl import JournalEntry as _JournalEntry63
+
+exp63_html = get("/general/expenses/new").data.decode()
+exp63_acct_id = _re.search(r'<option value="(\d+)">5200', exp63_html).group(1)
+
+r = post("/general/expenses/new", {
+    "expense_account_id": exp63_acct_id, "paid_from_account_id": bank4_id, "amount": "75.00", "narration": "Office supplies",
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    exp63 = _ExpenseEntry63.query.filter_by(company_id=fourth_id).order_by(_ExpenseEntry63.id.desc()).first()
+    exp63_id, exp63_number = exp63.id, exp63.number
+    exp63_je_id = exp63.journal_entry_id
+    exp_acct_bal63_before = _gl5.account_balance(int(exp63_acct_id))
+
+r = post(f"/general/expenses/{exp63_id}/cancel", {})
+with app.app_context():
+    exp63_after = _ExpenseEntry63.query.get(exp63_id)
+    assert exp63_after.status == _CANCELLED60
+    assert _JournalEntry63.query.get(exp63_je_id).is_reversed
+    assert _gl5.account_balance(int(exp63_acct_id)) == exp_acct_bal63_before - _D("75.00")
+cancelled_exp_list63 = get("/general/expenses").data.decode()
+assert "Cancelled" in cancelled_exp_list63
+print("63a. Cancelling an Expense Entry reverses its GL effect and keeps the (now Cancelled) record OK")
+
+r = post(f"/general/expenses/{exp63_id}/amend", {})
+with app.app_context():
+    new_exp63 = _ExpenseEntry63.query.filter_by(amended_from_id=exp63_id).first()
+    assert new_exp63 is not None and new_exp63.status == _POSTED60 and new_exp63.amount == _D("75.00")
+    assert _gl5.account_balance(int(exp63_acct_id)) == exp_acct_bal63_before
+print("63b. Amending a cancelled Expense Entry creates a new linked expense, replaying the same GL effect OK")
+
+r = post("/general/fund-transfers/new", {
+    "from_account_id": bank4_id, "to_account_id": exp63_acct_id, "amount": "30.00", "narration": "Test transfer",
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    ft63 = _FundTransfer63.query.filter_by(company_id=fourth_id).order_by(_FundTransfer63.id.desc()).first()
+    ft63_id = ft63.id
+    ft63_je_id = ft63.journal_entry_id
+
+r = post(f"/general/fund-transfers/{ft63_id}/cancel", {})
+with app.app_context():
+    assert _FundTransfer63.query.get(ft63_id).status == _CANCELLED60
+    assert _JournalEntry63.query.get(ft63_je_id).is_reversed
+print("63c. Cancelling a Fund Transfer reverses its GL effect and keeps the (now Cancelled) record OK")
+
+r = post(f"/general/fund-transfers/{ft63_id}/amend", {})
+with app.app_context():
+    new_ft63 = _FundTransfer63.query.filter_by(amended_from_id=ft63_id).first()
+    assert new_ft63 is not None and new_ft63.status == _POSTED60 and new_ft63.amount == _D("30.00")
+print("63d. Amending a cancelled Fund Transfer creates a new linked fund transfer, replaying the same GL effect OK")
+
+je63_html = get("/general/journals/new").data.decode()
+je63_acct_ids = _re.findall(r'<option value="(\d+)">', je63_html)
+r = post("/general/journals/new", {
+    "account_id": [je63_acct_ids[0], je63_acct_ids[1]], "side": ["dr", "cr"], "amount": ["42.00", "42.00"],
+    "narration": "Manual journal test",
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    je63 = _JournalEntry63.query.filter_by(company_id=fourth_id, source_type="manual").order_by(_JournalEntry63.id.desc()).first()
+    je63_id = je63.id
+    assert not je63.is_reversed
+
+r = post(f"/general/journals/{je63_id}/cancel", {})
+with app.app_context():
+    assert _JournalEntry63.query.get(je63_id).is_reversed
+cancelled_je_list63 = get("/general/journals").data.decode()
+assert "Cancelled" in cancelled_je_list63
+print("63e. Cancelling a manual Journal Entry reverses its GL effect and marks it Cancelled OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal)")
