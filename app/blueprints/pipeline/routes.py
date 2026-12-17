@@ -6,11 +6,13 @@ from flask_login import login_required, current_user
 
 from app.extensions import db
 from app.models.coa import Account, CONTROL_CUSTOMER, CONTROL_BANK, CONTROL_CASH, CONTROL_STOCK
+from app.models.gl import CR
 from app.models.masters import Customer, Item, StockLocation
 from app.models.sales import SalesInvoice, SalesInvoiceLine, POSTED
 from app.models.pipeline import Quotation, QuotationLine, SalesOrder, SalesOrderLine, OPEN, CONVERTED, CANCELLED
+from app.models.tax import SALES as TAX_SALES
 from app.models.tenant import ROLE_ADMIN, ROLE_SALES
-from app.services import gl_service, stock_service, subsidiary_service
+from app.services import gl_service, stock_service, subsidiary_service, tax_service
 from app.services.numbering import next_number
 from app.utils import require_role, roles_required
 
@@ -30,15 +32,21 @@ def quotation_list():
 def quotation_new():
     customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
     items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
+    tax_templates = tax_service.active_templates(current_user.company_id, TAX_SALES)
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_SALES)
         customer_id = int(request.form["customer_id"])
         valid_until = request.form.get("valid_until") or None
+        header_tax_template = tax_service.get_template(request.form.get("header_tax_template_id"), current_user.company_id)
         item_ids = request.form.getlist("item_id")
         qtys = request.form.getlist("qty")
         prices = request.form.getlist("unit_price")
-        vats = request.form.getlist("vat_rate")
+        # Same dual-path pattern as every other document wired to Tax
+        # Templates: a line's own tax_template_id (new engine) wins when
+        # present, else the old free-typed vat_rate is used unchanged.
+        vats = request.form.getlist("vat_rate") or ([""] * len(item_ids))
+        line_tax_template_ids = request.form.getlist("tax_template_id") or ([""] * len(item_ids))
 
         if not item_ids:
             flash("Add at least one line item.", "danger")
@@ -51,6 +59,7 @@ def quotation_new():
             date=datetime.utcnow().date(),
             customer_id=customer_id,
             valid_until=datetime.strptime(valid_until, "%Y-%m-%d").date() if valid_until else None,
+            tax_template_id=header_tax_template.id if header_tax_template else None,
             narration=request.form.get("narration"),
             created_by=current_user.id,
         )
@@ -59,16 +68,23 @@ def quotation_new():
 
         subtotal = Decimal("0")
         vat_total = Decimal("0")
-        for iid, qty, price, vat in zip(item_ids, qtys, prices, vats):
+        for iid, qty, price, vat, tpl_id in zip(item_ids, qtys, prices, vats, line_tax_template_ids):
             qty = Decimal(qty)
             price = Decimal(price)
-            vat_rate = Decimal(vat or 0)
             amount = qty * price
+            line_tpl = tax_service.get_template(tpl_id, current_user.company_id)
+            if line_tpl:
+                vat_amt = tax_service.tax_amount_for_line(line_tpl, amount)
+                line_vat_rate = line_tpl.total_rate
+            else:
+                line_vat_rate = Decimal(vat or 0)
+                vat_amt = amount * line_vat_rate / 100
             subtotal += amount
-            vat_total += amount * vat_rate / 100
+            vat_total += vat_amt
             db.session.add(QuotationLine(
                 quotation_id=quote.id, item_id=int(iid), qty=qty, unit_price=price,
-                vat_rate=vat_rate, amount=amount,
+                tax_template_id=line_tpl.id if line_tpl else None,
+                vat_rate=line_vat_rate, amount=amount,
             ))
 
         quote.subtotal = subtotal
@@ -78,7 +94,7 @@ def quotation_new():
         flash(f"Quotation {quote.number} saved.", "success")
         return redirect(url_for("pipeline.quotation_view", quotation_id=quote.id))
 
-    return render_template("pipeline/quotation_form.html", customers=customers, items=items)
+    return render_template("pipeline/quotation_form.html", customers=customers, items=items, tax_templates=tax_templates)
 
 
 @bp.route("/quotations/<int:quotation_id>")
@@ -107,6 +123,7 @@ def quotation_to_order(quotation_id):
         subtotal=quote.subtotal,
         vat_amount=quote.vat_amount,
         total=quote.total,
+        tax_template_id=quote.tax_template_id,
         narration=f"From quotation {quote.number}",
         created_by=current_user.id,
     )
@@ -115,6 +132,7 @@ def quotation_to_order(quotation_id):
     for l in quote.lines:
         db.session.add(SalesOrderLine(
             order_id=order.id, item_id=l.item_id, qty=l.qty, unit_price=l.unit_price,
+            tax_template_id=l.tax_template_id,
             vat_rate=l.vat_rate, amount=l.amount,
         ))
     quote.status = CONVERTED
@@ -150,15 +168,18 @@ def order_list():
 def order_new():
     customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
     items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
+    tax_templates = tax_service.active_templates(current_user.company_id, TAX_SALES)
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_SALES)
         customer_id = int(request.form["customer_id"])
         delivery_date = request.form.get("delivery_date") or None
+        header_tax_template = tax_service.get_template(request.form.get("header_tax_template_id"), current_user.company_id)
         item_ids = request.form.getlist("item_id")
         qtys = request.form.getlist("qty")
         prices = request.form.getlist("unit_price")
-        vats = request.form.getlist("vat_rate")
+        vats = request.form.getlist("vat_rate") or ([""] * len(item_ids))
+        line_tax_template_ids = request.form.getlist("tax_template_id") or ([""] * len(item_ids))
 
         if not item_ids:
             flash("Add at least one line item.", "danger")
@@ -171,6 +192,7 @@ def order_new():
             date=datetime.utcnow().date(),
             customer_id=customer_id,
             delivery_date=datetime.strptime(delivery_date, "%Y-%m-%d").date() if delivery_date else None,
+            tax_template_id=header_tax_template.id if header_tax_template else None,
             narration=request.form.get("narration"),
             created_by=current_user.id,
         )
@@ -179,16 +201,23 @@ def order_new():
 
         subtotal = Decimal("0")
         vat_total = Decimal("0")
-        for iid, qty, price, vat in zip(item_ids, qtys, prices, vats):
+        for iid, qty, price, vat, tpl_id in zip(item_ids, qtys, prices, vats, line_tax_template_ids):
             qty = Decimal(qty)
             price = Decimal(price)
-            vat_rate = Decimal(vat or 0)
             amount = qty * price
+            line_tpl = tax_service.get_template(tpl_id, current_user.company_id)
+            if line_tpl:
+                vat_amt = tax_service.tax_amount_for_line(line_tpl, amount)
+                line_vat_rate = line_tpl.total_rate
+            else:
+                line_vat_rate = Decimal(vat or 0)
+                vat_amt = amount * line_vat_rate / 100
             subtotal += amount
-            vat_total += amount * vat_rate / 100
+            vat_total += vat_amt
             db.session.add(SalesOrderLine(
                 order_id=order.id, item_id=int(iid), qty=qty, unit_price=price,
-                vat_rate=vat_rate, amount=amount,
+                tax_template_id=line_tpl.id if line_tpl else None,
+                vat_rate=line_vat_rate, amount=amount,
             ))
 
         order.subtotal = subtotal
@@ -198,7 +227,7 @@ def order_new():
         flash(f"Sales order {order.number} saved.", "success")
         return redirect(url_for("pipeline.order_view", order_id=order.id))
 
-    return render_template("pipeline/order_form.html", customers=customers, items=items)
+    return render_template("pipeline/order_form.html", customers=customers, items=items, tax_templates=tax_templates)
 
 
 @bp.route("/orders/<int:order_id>")
@@ -239,6 +268,7 @@ def order_to_invoice(order_id):
         customer_id=order.customer_id,
         location_id=location_id,
         is_credit=is_credit,
+        tax_template_id=order.tax_template_id,
         narration=f"From sales order {order.number}",
         created_by=current_user.id,
     )
@@ -248,6 +278,13 @@ def order_to_invoice(order_id):
     subtotal = Decimal("0")
     vat_total = Decimal("0")
     cogs_total = Decimal("0")
+    # Same dual-path split as every other GL-posting document: a line
+    # carrying its own tax_template_id (set when the order was created)
+    # replays through the template engine for per-account posting; a
+    # legacy line (no template, pre-dates the feature) replays its flat
+    # vat_rate into a single pooled posting, exactly as before.
+    tax_breakdown = []
+    legacy_vat_total = Decimal("0")
     for l in order.lines:
         stock_entry = stock_service.move_stock(
             current_user.company_id, l.item_id, location_id, "out", "sale", l.qty, None,
@@ -256,9 +293,15 @@ def order_to_invoice(order_id):
         if stock_entry:
             cogs_total += stock_entry.value
         item = Item.query.get(l.item_id)
+        line_tpl = tax_service.get_template(l.tax_template_id, current_user.company_id)
+        if line_tpl:
+            tax_breakdown.extend(tax_service.component_breakdown_for_line(line_tpl, l.amount))
+        else:
+            legacy_vat_total += l.amount * l.vat_rate / 100
         db.session.add(SalesInvoiceLine(
             invoice_id=invoice.id, item_id=l.item_id, qty=l.qty, unit_price=l.unit_price,
-            unit_cost=stock_entry.unit_cost if stock_entry else item.cost_price, vat_rate=l.vat_rate, amount=l.amount,
+            unit_cost=stock_entry.unit_cost if stock_entry else item.cost_price,
+            tax_template_id=l.tax_template_id, vat_rate=l.vat_rate, amount=l.amount,
         ))
         subtotal += l.amount
         vat_total += l.amount * l.vat_rate / 100
@@ -271,7 +314,6 @@ def order_to_invoice(order_id):
 
     customer_ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_CUSTOMER).first()
     sales_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="4000").first()
-    vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
     cogs_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5000").first()
     stock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_STOCK).first()
 
@@ -281,8 +323,10 @@ def order_to_invoice(order_id):
     else:
         lines.append(gl_service.dr(int(payment_account_id), total, memo=f"Cash sale {invoice.number}"))
     lines.append(gl_service.cr(sales_acct.id, subtotal, memo=f"Sales invoice {invoice.number}"))
-    if vat_total:
-        lines.append(gl_service.cr(vat_output.id, vat_total, memo=f"VAT on {invoice.number}"))
+    lines.extend(tax_service.gl_lines_for_tax(tax_breakdown, subsidiary_service.active_subsidiary_id(), CR, memo=f"VAT on {invoice.number}"))
+    if legacy_vat_total:
+        legacy_vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
+        lines.append(gl_service.cr(legacy_vat_output.id, legacy_vat_total, memo=f"VAT on {invoice.number} (no tax template)"))
     if cogs_total:
         lines.append(gl_service.dr(cogs_acct.id, cogs_total, memo=f"COGS {invoice.number}"))
         lines.append(gl_service.cr(stock_acct.id, cogs_total, memo=f"Stock issued {invoice.number}"))

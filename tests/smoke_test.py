@@ -2817,4 +2817,100 @@ with app.app_context():
     assert str(amended76.vat_amount) == "3.50", amended76.vat_amount
 print("76d. Amending a Tax-Template-based Purchase Return carries its tax_template_id forward correctly OK")
 
-print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return + Tax Templates wired into Purchase Return)")
+# ==================== TAX TEMPLATES WIRED INTO QUOTATION / SALES ORDER ====================
+# Quotation and Sales Order never post to GL themselves (pre-sales
+# pipeline documents) -- "wiring" them means carrying a selected Tax
+# Template through header + lines, and forward through the whole
+# Quotation -> Sales Order -> Sales Invoice chain, so the GL posting that
+# only actually happens at the final Sales Order -> Invoice conversion
+# ends up using the same per-account tax_service engine as every other
+# document, instead of the raw pooled vat_rate it used before.
+r = post("/pipeline/quotations/new", {
+    "customer_id": str(cust4_id),
+    "header_tax_template_id": str(default_sales_tpl73_id),
+    "item_id": [str(item4_id)], "qty": ["2"], "unit_price": ["25.00"],
+    "tax_template_id": [str(default_sales_tpl73_id)],
+    "narration": "Quote with Tax Template",
+})
+assert b"saved" in r.data.lower()
+with app.app_context():
+    from app.models.pipeline import Quotation as _Quotation77, SalesOrder as _SalesOrder77
+    quote77a = _Quotation77.query.filter_by(company_id=fourth_id).order_by(_Quotation77.id.desc()).first()
+    assert quote77a.tax_template_id == default_sales_tpl73_id
+    assert quote77a.lines[0].tax_template_id == default_sales_tpl73_id
+    assert str(quote77a.lines[0].vat_rate) == "17.50", quote77a.lines[0].vat_rate
+    assert str(quote77a.subtotal) == "50.00" and str(quote77a.vat_amount) == "8.75" and str(quote77a.total) == "58.75", \
+        (quote77a.subtotal, quote77a.vat_amount, quote77a.total)
+    quote77a_id = quote77a.id
+print("77a. Quotation line using a selected Tax Template computes VAT and stamps tax_template_id on header + line OK")
+
+r = post(f"/pipeline/quotations/{quote77a_id}/convert", {})
+assert r.status_code < 400
+with app.app_context():
+    order77a = _SalesOrder77.query.filter_by(company_id=fourth_id, quotation_id=quote77a_id).first()
+    assert order77a.tax_template_id == default_sales_tpl73_id
+    assert order77a.lines[0].tax_template_id == default_sales_tpl73_id
+    order77a_id = order77a.id
+print("77b. Converting a Quotation to a Sales Order carries its tax_template_id forward (header + line) OK")
+
+r = post(f"/pipeline/orders/{order77a_id}/convert", {
+    "location_id": str(loc4_id), "is_credit": "on",
+})
+assert b"converted" in r.data.lower() or r.status_code < 400, r.data[:1500]
+with app.app_context():
+    inv77a = _SalesInvoice73.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice73.id.desc()).first()
+    assert inv77a.tax_template_id == default_sales_tpl73_id
+    assert inv77a.lines[0].tax_template_id == default_sales_tpl73_id
+    assert str(inv77a.vat_amount) == "8.75", inv77a.vat_amount
+    je77a = _JournalEntry73.query.get(inv77a.journal_entry_id)
+    cr2200_77a = [jl for jl in je77a.lines if jl.account_id == acct2200_73.id and jl.side == _CR73]
+    assert len(cr2200_77a) == 1 and str(cr2200_77a[0].base_amount) == "8.75", cr2200_77a
+print("77c. Converting a Sales Order (with a Tax Template) to an Invoice posts VAT via tax_service to the resolved account, not pooled OK")
+
+# Mixed-template Sales Order created directly (no quotation): one line on
+# the default 17.5% template (-> 2200), one on the 5% "Reduced Rate"
+# template (-> 2300) -- proves the conversion's GL posting groups by
+# resolved account rather than pooling, same as a direct invoice.
+r = post("/pipeline/orders/new", {
+    "customer_id": str(cust4_id),
+    "header_tax_template_id": str(default_sales_tpl73_id),
+    "item_id": [str(item4_id), str(item4_id)], "qty": ["1", "1"], "unit_price": ["100.00", "200.00"],
+    "tax_template_id": [str(default_sales_tpl73_id), str(reduced_tpl73_id)],
+    "narration": "Mixed-template order",
+})
+assert b"saved" in r.data.lower()
+with app.app_context():
+    order77d = _SalesOrder77.query.filter_by(company_id=fourth_id).order_by(_SalesOrder77.id.desc()).first()
+    assert str(order77d.subtotal) == "300.00" and str(order77d.vat_amount) == "27.50", (order77d.subtotal, order77d.vat_amount)
+    order77d_id = order77d.id
+
+r = post(f"/pipeline/orders/{order77d_id}/convert", {
+    "location_id": str(loc4_id), "is_credit": "on",
+})
+assert b"converted" in r.data.lower() or r.status_code < 400, r.data[:1500]
+with app.app_context():
+    inv77d = _SalesInvoice73.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice73.id.desc()).first()
+    je77d = _JournalEntry73.query.get(inv77d.journal_entry_id)
+    cr2200_77d = [jl for jl in je77d.lines if jl.account_id == acct2200_73.id and jl.side == _CR73]
+    cr2300_77d = [jl for jl in je77d.lines if jl.account_id == acct2300_73.id and jl.side == _CR73]
+    assert len(cr2200_77d) == 1 and str(cr2200_77d[0].base_amount) == "17.50", cr2200_77d
+    assert len(cr2300_77d) == 1 and str(cr2300_77d[0].base_amount) == "10.00", cr2300_77d
+print("77d. A mixed-template Sales Order -> Invoice conversion posts each template's component to its own resolved account OK")
+
+# Legacy fallback: the pre-existing section-17/18/19 Quotation -> Sales
+# Order -> Invoice chain (posted with no tax_template_id at all, back
+# when the form only had a raw vat_rate field) still works unchanged
+# end to end.
+with app.app_context():
+    quote17_check77 = _Quotation77.query.get(int(quote_id))
+    assert quote17_check77.tax_template_id is None
+    assert quote17_check77.lines[0].tax_template_id is None
+    order17_check77 = _SalesOrder77.query.get(int(order_id))
+    assert order17_check77.tax_template_id is None
+    assert order17_check77.lines[0].tax_template_id is None
+    inv17_check77 = _SalesInvoice73.query.get(order17_check77.sales_invoice_id)
+    assert inv17_check77.tax_template_id is None
+    assert inv17_check77.lines[0].tax_template_id is None
+print("77e. A pre-existing Quotation -> Sales Order -> Invoice chain with no Tax Template selected still falls back to raw vat_rate (legacy path) end to end OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return + Tax Templates wired into Purchase Return + Tax Templates wired into Quotation/Sales Order)")

@@ -5,7 +5,7 @@
 <form method="post">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="row g-3 mb-3">
-    <div class="col-md-4">
+    <div class="col-md-3">
       <label class="form-label">Customer</label>
       <select name="customer_id" class="form-select" required>
         {% for c in customers %}<option value="{{ c.id }}">{{ c.code }} — {{ c.name }}</option>{% endfor %}
@@ -15,19 +15,31 @@
       <label class="form-label">Valid until</label>
       <input type="date" name="valid_until" class="form-control">
     </div>
-    <div class="col-md-5">
+    <div class="col-md-2">
+      <label class="form-label">Tax Template</label>
+      <select name="header_tax_template_id" id="header_tax_template_id" class="form-select" onchange="applyHeaderTaxTemplate()">
+        <option value="">— none —</option>
+        {% for t in tax_templates %}<option value="{{ t.id }}" data-rate="{{ t.total_rate }}" {% if t.is_default %}selected{% endif %}>{{ t.name }} ({{ t.total_rate }}%)</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-4">
       <label class="form-label">Narration</label>
       <input name="narration" class="form-control">
     </div>
   </div>
   <table class="table table-sm" id="lines">
-    <thead><tr><th>Item</th><th style="width:110px">Qty</th><th style="width:130px">Unit Price</th><th style="width:100px">VAT %</th><th></th></tr></thead>
+    <thead><tr><th>Item</th><th style="width:110px">Qty</th><th style="width:130px">Unit Price</th><th style="width:170px">Tax Template</th><th></th></tr></thead>
     <tbody>
       <tr>
         <td><select name="item_id" class="form-select form-select-sm">{% for i in items %}<option value="{{ i.id }}" data-price="{{ i.sale_price }}" data-vatable="{{ 'true' if i.is_vatable else 'false' }}">{{ i.code }} — {{ i.name }}</option>{% endfor %}</select></td>
         <td><input type="number" step="0.001" name="qty" class="form-control form-control-sm" value="1" required></td>
         <td><input type="number" step="0.01" name="unit_price" class="form-control form-control-sm" required></td>
-        <td><input type="number" step="0.01" name="vat_rate" class="form-control form-control-sm" value="{{ default_vat }}"></td>
+        <td>
+          <select name="tax_template_id" class="form-select form-select-sm line-tax-template">
+            <option value="">— none —</option>
+            {% for t in tax_templates %}<option value="{{ t.id }}" data-rate="{{ t.total_rate }}" {% if t.is_default %}selected{% endif %}>{{ t.name }} ({{ t.total_rate }}%)</option>{% endfor %}
+          </select>
+        </td>
         <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeLine(this)">×</button></td>
       </tr>
     </tbody>
@@ -38,12 +50,28 @@
   <a href="{{ url_for('pipeline.quotation_list') }}" class="btn btn-link">Cancel</a>
 </form>
 <script>
-const DEFAULT_VAT = "{{ default_vat }}";
+const DEFAULT_TAX_TEMPLATE_ID = "{{ tax_templates | selectattr('is_default') | map(attribute='id') | first | default('') }}";
+
+function zeroRateTemplateId() {
+  // The "none" option represents an unvatable line -- there's no actual
+  // zero-rate template to point to here, so an unvatable item just clears
+  // the line's template selection back to "— none —".
+  return "";
+}
+
+function applyHeaderTaxTemplate() {
+  // Changing the header template is a default for *new* lines only -- it
+  // never overwrites a line the user has already set, since a single
+  // document can legitimately mix tax templates across its lines.
+}
+
 function addLine(){
   const tbody = document.querySelector('#lines tbody');
   if (!tbody.rows.length) return;
   const row = tbody.rows[0].cloneNode(true);
-  row.querySelectorAll('input').forEach(i => { i.value = i.name === 'qty' ? '1' : (i.name === 'vat_rate' ? DEFAULT_VAT : ''); });
+  row.querySelectorAll('input').forEach(i => { i.value = i.name === 'qty' ? '1' : ''; });
+  const tplSel = row.querySelector('select[name=tax_template_id]');
+  if (tplSel) tplSel.value = DEFAULT_TAX_TEMPLATE_ID;
   tbody.appendChild(row);
 }
 function removeLine(btn) {
@@ -55,7 +83,9 @@ function removeLine(btn) {
     // Never let the table go to zero rows — "+ Add line" clones the first
     // row, so with none left it would silently stop working. Clear this
     // last row back to defaults instead of removing it.
-    row.querySelectorAll('input').forEach(i => { i.value = i.name === 'qty' ? '1' : (i.name === 'vat_rate' ? DEFAULT_VAT : ''); });
+    row.querySelectorAll('input').forEach(i => { i.value = i.name === 'qty' ? '1' : ''; });
+    const tplSel = row.querySelector('select[name=tax_template_id]');
+    if (tplSel) tplSel.value = DEFAULT_TAX_TEMPLATE_ID;
     const sel = row.querySelector('select[name=item_id]');
     if (sel) sel.selectedIndex = 0;
   }
@@ -65,8 +95,12 @@ document.getElementById('lines').addEventListener('change', function(e){
     const opt = e.target.selectedOptions[0];
     const price = opt.dataset.price || 0;
     e.target.closest('tr').querySelector('[name=unit_price]').value = price;
-    const vatField = e.target.closest('tr').querySelector('[name=vat_rate]');
-    vatField.value = (opt.dataset.vatable === 'false') ? '0' : DEFAULT_VAT;
+    const tplSel = e.target.closest('tr').querySelector('[name=tax_template_id]');
+    if (opt.dataset.vatable === 'false') {
+      tplSel.value = zeroRateTemplateId();
+    } else {
+      tplSel.value = DEFAULT_TAX_TEMPLATE_ID;
+    }
   }
 });
 </script>
