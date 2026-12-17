@@ -435,6 +435,72 @@ def amaano_txn_new():
     return render_template("general/amaano_txn_form.html", depositors=depositors, cash_bank=cash_bank, balances=balances)
 
 
+@bp.route("/amaano-transactions/<int:txn_id>/cancel", methods=["POST"])
+@login_required
+@roles_required(ROLE_ADMIN, ROLE_ACCOUNTS)
+def amaano_txn_cancel(txn_id):
+    txn = AmaanoTransaction.query.filter_by(id=txn_id, company_id=current_user.company_id).first_or_404()
+    if txn.status == CANCELLED:
+        flash("This Amaano transaction is already cancelled.", "warning")
+        return redirect(url_for("general.amaano_txn_list"))
+    entry = JournalEntry.query.get(txn.journal_entry_id) if txn.journal_entry_id else None
+    if entry and not entry.is_reversed:
+        gl_service.reverse_journal(entry, narration=f"Cancel Amaano {txn.number}", created_by=current_user.id)
+    txn.status = CANCELLED
+    db.session.commit()
+    flash(f"Amaano transaction {txn.number} cancelled.", "success")
+    return redirect(url_for("general.amaano_txn_list"))
+
+
+@bp.route("/amaano-transactions/<int:txn_id>/amend", methods=["POST"])
+@login_required
+@roles_required(ROLE_ADMIN, ROLE_ACCOUNTS)
+def amaano_txn_amend(txn_id):
+    original = AmaanoTransaction.query.filter_by(id=txn_id, company_id=current_user.company_id).first_or_404()
+    if original.status != CANCELLED:
+        flash("Only a cancelled Amaano transaction can be amended.", "danger")
+        return redirect(url_for("general.amaano_txn_list"))
+    if original.amended_to is not None:
+        flash("This Amaano transaction has already been amended.", "warning")
+        return redirect(url_for("general.amaano_txn_list"))
+
+    ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_DEPOSITOR).first()
+    txn = AmaanoTransaction(
+        company_id=current_user.company_id,
+        number=next_number(AmaanoTransaction, current_user.company_id, "amaano_txn"),
+        date=datetime.utcnow().date(),
+        depositor_id=original.depositor_id,
+        txn_type=original.txn_type,
+        cash_account_id=original.cash_account_id,
+        amount=original.amount,
+        narration=original.narration,
+        created_by=current_user.id,
+        amended_from_id=original.id,
+    )
+    db.session.add(txn)
+    db.session.flush()
+
+    memo = f"Amaano {txn.txn_type} {txn.number} — {txn.depositor.name}"
+    if txn.txn_type == AMAANO_DEPOSIT:
+        lines = [
+            gl_service.dr(txn.cash_account_id, txn.amount, memo=memo),
+            gl_service.cr(ctrl.id, txn.amount, partner_type="depositor", partner_id=txn.depositor_id, memo=memo),
+        ]
+    else:
+        lines = [
+            gl_service.dr(ctrl.id, txn.amount, partner_type="depositor", partner_id=txn.depositor_id, memo=memo),
+            gl_service.cr(txn.cash_account_id, txn.amount, memo=memo),
+        ]
+    entry = gl_service.post_journal(
+        current_user.company_id, txn.date, f"amaano_{txn.txn_type}", lines,
+        narration=txn.narration or memo, source_id=txn.id, created_by=current_user.id,
+    )
+    txn.journal_entry_id = entry.id
+    db.session.commit()
+    flash(f"Amaano transaction {txn.number} created as amendment of {original.number}.", "success")
+    return redirect(url_for("general.amaano_txn_list"))
+
+
 # ---------------- Journal Entry (manual) ----------------
 @bp.route("/journals")
 @login_required

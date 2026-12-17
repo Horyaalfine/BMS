@@ -139,10 +139,17 @@ class AmaanoTransaction(db.Model):
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id"), nullable=True)
+    status = db.Column(db.String(20), nullable=False, default=POSTED)
+    amended_from_id = db.Column(db.Integer, db.ForeignKey("amaano_transactions.id"), nullable=True)
 
     depositor = db.relationship("Depositor")
     cash_account = db.relationship("Account")
+    amended_from = db.relationship("AmaanoTransaction", remote_side=[id])
 
     __table_args__ = (
         db.UniqueConstraint("company_id", "number", name="uq_amaano_txn_company_number"),
     )
+
+    @property
+    def amended_to(self):
+        return AmaanoTransaction.query.filter_by(amended_from_id=self.id).first()

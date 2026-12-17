@@ -8,7 +8,7 @@
 <p class="text-secondary">Deposits and withdrawals against customers' Amaano (held-funds) balances — money the business is holding for them, not an investment in the business.</p>
 <div class="card"><div class="card-body">
 <table class="table table-sm table-hover">
-  <thead><tr><th>No.</th><th>Date</th><th>Depositor</th><th>Type</th><th>Account</th><th class="text-end">Amount</th><th class="text-end">Current balance</th></tr></thead>
+  <thead><tr><th>No.</th><th>Date</th><th>Depositor</th><th>Type</th><th>Account</th><th class="text-end">Amount</th><th class="text-end">Current balance</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {% for t in rows %}
     <tr>
@@ -19,8 +19,27 @@
       <td>{{ t.cash_account.name }}</td>
       <td class="text-end">{{ "%.2f"|format(t.amount) }}</td>
       <td class="text-end">{{ "%.2f"|format(balances.get(t.depositor_id, 0)) }}</td>
+      <td>
+        {% if t.status == "cancelled" %}<span class="badge bg-danger">Cancelled</span>
+        {% else %}<span class="badge bg-success">Submitted</span>{% endif %}
+      </td>
+      <td class="text-end">
+        {% if t.status != "cancelled" %}
+          <form method="post" action="{{ url_for('general.amaano_txn_cancel', txn_id=t.id) }}" class="d-inline" onsubmit="return confirm('Cancel this Amaano transaction?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-outline-danger">Cancel</button>
+          </form>
+        {% elif t.amended_to %}
+          <span class="text-secondary small">Amended ({{ t.amended_to.number }})</span>
+        {% else %}
+          <form method="post" action="{{ url_for('general.amaano_txn_amend', txn_id=t.id) }}" class="d-inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-outline-secondary">Amend</button>
+          </form>
+        {% endif %}
+      </td>
     </tr>
-  {% else %}<tr><td colspan="7" class="text-secondary">No Amaano transactions yet.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="9" class="text-secondary">No Amaano transactions yet.</td></tr>{% endfor %}
   </tbody>
 </table>
 </div></div>

@@ -2019,3 +2019,35 @@ assert "Cancelled" in cancelled_je_list63
 print("63e. Cancelling a manual Journal Entry reverses its GL effect and marks it Cancelled OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal)")
+
+# ==================== CANCEL/AMEND LIFECYCLE: AMAANO TRANSACTION ====================
+with app.app_context():
+    from app.models.general import AmaanoTransaction as _Amaano64
+    dep48_owed_before64 = -_gl5.partner_balance(fourth_id, "depositor", dep48_id)
+
+r = post("/general/amaano-transactions/new", {
+    "depositor_id": dep48_id, "txn_type": "deposit", "cash_account_id": bank4_id, "amount": "50.00",
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    am64 = _Amaano64.query.filter_by(company_id=fourth_id).order_by(_Amaano64.id.desc()).first()
+    am64_id, am64_je_id = am64.id, am64.journal_entry_id
+    assert -_gl5.partner_balance(fourth_id, "depositor", dep48_id) == dep48_owed_before64 + _D("50.00")
+
+r = post(f"/general/amaano-transactions/{am64_id}/cancel", {})
+with app.app_context():
+    assert _Amaano64.query.get(am64_id).status == _CANCELLED60
+    assert _JournalEntry63.query.get(am64_je_id).is_reversed
+    assert -_gl5.partner_balance(fourth_id, "depositor", dep48_id) == dep48_owed_before64
+cancelled_am_list64 = get("/general/amaano-transactions").data.decode()
+assert "Cancelled" in cancelled_am_list64
+print("64a. Cancelling an Amaano deposit reverses its GL effect (depositor balance restored) OK")
+
+r = post(f"/general/amaano-transactions/{am64_id}/amend", {})
+with app.app_context():
+    new_am64 = _Amaano64.query.filter_by(amended_from_id=am64_id).first()
+    assert new_am64 is not None and new_am64.status == _POSTED60 and new_am64.amount == _D("50.00")
+    assert -_gl5.partner_balance(fourth_id, "depositor", dep48_id) == dep48_owed_before64 + _D("50.00")
+print("64b. Amending a cancelled Amaano transaction creates a new linked transaction, replaying the same GL effect OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano)")
