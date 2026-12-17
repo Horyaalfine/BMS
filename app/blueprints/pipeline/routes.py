@@ -21,7 +21,7 @@ bp = Blueprint("pipeline", __name__)
 @bp.route("/quotations")
 @login_required
 def quotation_list():
-    rows = Quotation.query.filter_by(company_id=current_user.company_id).order_by(Quotation.id.desc()).all()
+    rows = Quotation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).order_by(Quotation.id.desc()).all()
     return render_template("pipeline/quotation_list.html", rows=rows)
 
 
@@ -46,6 +46,7 @@ def quotation_new():
 
         quote = Quotation(
             company_id=current_user.company_id,
+            subsidiary_id=subsidiary_service.active_subsidiary_id(),
             number=next_number(Quotation, current_user.company_id, "quotation"),
             date=datetime.utcnow().date(),
             customer_id=customer_id,
@@ -98,6 +99,7 @@ def quotation_to_order(quotation_id):
 
     order = SalesOrder(
         company_id=current_user.company_id,
+        subsidiary_id=quote.subsidiary_id,
         number=next_number(SalesOrder, current_user.company_id, "sales_order"),
         date=datetime.utcnow().date(),
         customer_id=quote.customer_id,
@@ -139,7 +141,7 @@ def quotation_cancel(quotation_id):
 @bp.route("/orders")
 @login_required
 def order_list():
-    rows = SalesOrder.query.filter_by(company_id=current_user.company_id).order_by(SalesOrder.id.desc()).all()
+    rows = SalesOrder.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).order_by(SalesOrder.id.desc()).all()
     return render_template("pipeline/order_list.html", rows=rows)
 
 
@@ -164,6 +166,7 @@ def order_new():
 
         order = SalesOrder(
             company_id=current_user.company_id,
+            subsidiary_id=subsidiary_service.active_subsidiary_id(),
             number=next_number(SalesOrder, current_user.company_id, "sales_order"),
             date=datetime.utcnow().date(),
             customer_id=customer_id,
@@ -230,6 +233,7 @@ def order_to_invoice(order_id):
 
     invoice = SalesInvoice(
         company_id=current_user.company_id,
+        subsidiary_id=order.subsidiary_id,
         number=next_number(SalesInvoice, current_user.company_id, "sales_invoice"),
         date=datetime.utcnow().date(),
         customer_id=order.customer_id,

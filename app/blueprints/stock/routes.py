@@ -46,7 +46,7 @@ def on_hand():
 @bp.route("/transfers")
 @login_required
 def transfer_list():
-    rows = StockTransfer.query.filter_by(company_id=current_user.company_id).order_by(StockTransfer.id.desc()).all()
+    rows = StockTransfer.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).order_by(StockTransfer.id.desc()).all()
     return render_template("stock/transfer_list.html", rows=rows)
 
 
@@ -72,6 +72,7 @@ def transfer_new():
 
         transfer = StockTransfer(
             company_id=current_user.company_id,
+            subsidiary_id=subsidiary_service.active_subsidiary_id(),
             number=next_number(StockTransfer, current_user.company_id, "stock_transfer"),
             date=datetime.utcnow().date(),
             from_location_id=from_location_id,
@@ -143,7 +144,7 @@ def transfer_cancel(transfer_id):
 @bp.route("/landed-cost-vouchers")
 @login_required
 def lcv_list():
-    rows = LandedCostVoucher.query.filter_by(company_id=current_user.company_id).order_by(LandedCostVoucher.id.desc()).all()
+    rows = LandedCostVoucher.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).order_by(LandedCostVoucher.id.desc()).all()
     return render_template("stock/lcv_list.html", rows=rows)
 
 
@@ -174,7 +175,7 @@ def lcv_invoice_lines(invoice_id):
 @login_required
 def lcv_new():
     invoices = (
-        PurchaseInvoice.query.filter_by(company_id=current_user.company_id)
+        PurchaseInvoice.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id())
         .order_by(PurchaseInvoice.id.desc()).limit(200).all()
     )
     suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
@@ -208,6 +209,7 @@ def lcv_new():
 
         voucher = LandedCostVoucher(
             company_id=current_user.company_id,
+            subsidiary_id=invoice.subsidiary_id,
             number=next_number(LandedCostVoucher, current_user.company_id, "landed_cost_voucher"),
             date=datetime.utcnow().date(),
             purchase_invoice_id=purchase_invoice_id,
@@ -370,6 +372,7 @@ def lcv_amend(voucher_id):
 
     voucher = LandedCostVoucher(
         company_id=current_user.company_id,
+        subsidiary_id=original.subsidiary_id,
         number=next_number(LandedCostVoucher, current_user.company_id, "landed_cost_voucher"),
         date=datetime.utcnow().date(),
         purchase_invoice_id=original.purchase_invoice_id,
@@ -397,7 +400,7 @@ def lcv_amend(voucher_id):
 @bp.route("/reconciliations")
 @login_required
 def recon_list():
-    rows = StockReconciliation.query.filter_by(company_id=current_user.company_id).order_by(StockReconciliation.id.desc()).all()
+    rows = StockReconciliation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).order_by(StockReconciliation.id.desc()).all()
     return render_template("stock/recon_list.html", rows=rows)
 
 
@@ -421,6 +424,7 @@ def recon_new():
 
         recon = StockReconciliation(
             company_id=current_user.company_id,
+            subsidiary_id=subsidiary_service.active_subsidiary_id(),
             number=next_number(StockReconciliation, current_user.company_id, "stock_reconciliation"),
             date=datetime.utcnow().date(),
             location_id=location_id,
@@ -533,6 +537,7 @@ def recon_amend(recon_id):
 
     recon = StockReconciliation(
         company_id=current_user.company_id,
+        subsidiary_id=original.subsidiary_id,
         number=next_number(StockReconciliation, current_user.company_id, "stock_reconciliation"),
         date=datetime.utcnow().date(),
         location_id=original.location_id,

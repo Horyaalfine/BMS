@@ -23,6 +23,7 @@ class LandedCostVoucher(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    subsidiary_id = db.Column(db.Integer, db.ForeignKey("subsidiaries.id"), nullable=False)
     number = db.Column(db.String(30), nullable=False)
     date = db.Column(db.Date, nullable=False, default=datetime.utcnow)
     purchase_invoice_id = db.Column(db.Integer, db.ForeignKey("purchase_invoices.id"), nullable=False)
@@ -102,6 +103,7 @@ class StockReconciliation(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    subsidiary_id = db.Column(db.Integer, db.ForeignKey("subsidiaries.id"), nullable=False)
     number = db.Column(db.String(30), nullable=False)
     date = db.Column(db.Date, nullable=False, default=datetime.utcnow)
     location_id = db.Column(db.Integer, db.ForeignKey("stock_locations.id"), nullable=False)

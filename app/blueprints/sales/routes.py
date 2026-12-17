@@ -85,7 +85,7 @@ def _reverse_sales_return_postings(credit_note, reason):
 @login_required
 def invoice_list():
     rows = (
-        SalesInvoice.query.filter_by(company_id=current_user.company_id)
+        SalesInvoice.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id())
         .order_by(SalesInvoice.id.desc()).all()
     )
     return render_template("sales/invoice_list.html", rows=rows)
@@ -125,6 +125,7 @@ def invoice_new():
 
         invoice = SalesInvoice(
             company_id=current_user.company_id,
+            subsidiary_id=subsidiary_service.active_subsidiary_id(),
             number=next_number(SalesInvoice, current_user.company_id, "sales_invoice"),
             date=datetime.utcnow().date(),
             customer_id=customer_id,
@@ -386,6 +387,7 @@ def invoice_amend(invoice_id):
 
     new_invoice = SalesInvoice(
         company_id=current_user.company_id,
+        subsidiary_id=original.subsidiary_id,
         number=next_number(SalesInvoice, current_user.company_id, "sales_invoice"),
         date=datetime.utcnow().date(),
         customer_id=original.customer_id,
@@ -459,7 +461,7 @@ def invoice_amend(invoice_id):
 @bp.route("/receipts")
 @login_required
 def receipt_list():
-    rows = Receipt.query.filter_by(company_id=current_user.company_id).order_by(Receipt.id.desc()).all()
+    rows = Receipt.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).order_by(Receipt.id.desc()).all()
     return render_template("sales/receipt_list.html", rows=rows)
 
 
@@ -481,6 +483,7 @@ def receipt_new():
 
         receipt = Receipt(
             company_id=current_user.company_id,
+            subsidiary_id=subsidiary_service.active_subsidiary_id(),
             number=next_number(Receipt, current_user.company_id, "receipt"),
             date=datetime.utcnow().date(),
             customer_id=customer_id,
@@ -550,6 +553,7 @@ def receipt_amend(receipt_id):
 
     new_receipt = Receipt(
         company_id=current_user.company_id,
+        subsidiary_id=original.subsidiary_id,
         number=next_number(Receipt, current_user.company_id, "receipt"),
         date=datetime.utcnow().date(),
         customer_id=original.customer_id,
@@ -605,7 +609,7 @@ def receipt_pdf(receipt_id):
 @bp.route("/returns")
 @login_required
 def return_list():
-    rows = SalesReturn.query.filter_by(company_id=current_user.company_id).order_by(SalesReturn.id.desc()).all()
+    rows = SalesReturn.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).order_by(SalesReturn.id.desc()).all()
     return render_template("sales/return_list.html", rows=rows)
 
 
@@ -616,7 +620,7 @@ def return_new():
     items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
     locations = StockLocation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).all()
     invoices = (
-        SalesInvoice.query.filter_by(company_id=current_user.company_id, status=POSTED)
+        SalesInvoice.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), status=POSTED)
         .order_by(SalesInvoice.id.desc()).limit(200).all()
     )
 
@@ -636,6 +640,7 @@ def return_new():
 
         credit_note = SalesReturn(
             company_id=current_user.company_id,
+            subsidiary_id=subsidiary_service.active_subsidiary_id(),
             number=next_number(SalesReturn, current_user.company_id, "sales_return"),
             date=datetime.utcnow().date(),
             customer_id=customer_id,
@@ -751,6 +756,7 @@ def return_amend(return_id):
 
     new_return = SalesReturn(
         company_id=current_user.company_id,
+        subsidiary_id=original.subsidiary_id,
         number=next_number(SalesReturn, current_user.company_id, "sales_return"),
         date=datetime.utcnow().date(),
         customer_id=original.customer_id,
@@ -816,7 +822,7 @@ def return_amend(return_id):
 @bp.route("/proformas")
 @login_required
 def proforma_list():
-    rows = ProformaInvoice.query.filter_by(company_id=current_user.company_id).order_by(ProformaInvoice.id.desc()).all()
+    rows = ProformaInvoice.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).order_by(ProformaInvoice.id.desc()).all()
     return render_template("sales/proforma_list.html", rows=rows)
 
 
@@ -841,6 +847,7 @@ def proforma_new():
 
         proforma = ProformaInvoice(
             company_id=current_user.company_id,
+            subsidiary_id=subsidiary_service.active_subsidiary_id(),
             number=next_number(ProformaInvoice, current_user.company_id, "proforma_invoice"),
             date=datetime.utcnow().date(),
             customer_id=customer_id,
@@ -909,6 +916,7 @@ def proforma_to_invoice(proforma_id):
 
     invoice = SalesInvoice(
         company_id=current_user.company_id,
+        subsidiary_id=proforma.subsidiary_id,
         number=next_number(SalesInvoice, current_user.company_id, "sales_invoice"),
         date=datetime.utcnow().date(),
         customer_id=proforma.customer_id,

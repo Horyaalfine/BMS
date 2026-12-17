@@ -52,8 +52,23 @@ def post_journal(company_id, date, source_type, lines, narration=None, source_id
             f"Entry does not balance: debit {total_dr} vs credit {total_cr}"
         )
 
+    # A single posting must stay within one subsidiary's own books -- derive
+    # the entry's subsidiary from the accounts actually posted to (every
+    # Account belongs to exactly one subsidiary since Phase 1/2), rather
+    # than trusting a caller-supplied value that could drift from what was
+    # actually used.
+    account_ids = {l["account_id"] for l in lines}
+    subsidiary_ids = {a.subsidiary_id for a in Account.query.filter(Account.id.in_(account_ids)).all()}
+    if len(subsidiary_ids) != 1:
+        raise PostingError(
+            f"Journal entry lines span {len(subsidiary_ids)} subsidiaries "
+            "-- a single posting must stay within one subsidiary's books."
+        )
+    subsidiary_id = subsidiary_ids.pop()
+
     entry = JournalEntry(
         company_id=company_id,
+        subsidiary_id=subsidiary_id,
         number=number or next_number(JournalEntry, company_id, "journal_entry"),
         date=date or datetime.utcnow().date(),
         source_type=source_type,

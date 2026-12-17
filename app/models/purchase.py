@@ -11,6 +11,7 @@ class PurchaseInvoice(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    subsidiary_id = db.Column(db.Integer, db.ForeignKey("subsidiaries.id"), nullable=False)
     number = db.Column(db.String(30), nullable=False)
     supplier_ref = db.Column(db.String(60))  # supplier's own invoice/bill number
     date = db.Column(db.Date, nullable=False, default=datetime.utcnow)
@@ -82,6 +83,7 @@ class Payment(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    subsidiary_id = db.Column(db.Integer, db.ForeignKey("subsidiaries.id"), nullable=False)
     number = db.Column(db.String(30), nullable=False)
     date = db.Column(db.Date, nullable=False, default=datetime.utcnow)
     supplier_id = db.Column(db.Integer, db.ForeignKey("suppliers.id"), nullable=False)

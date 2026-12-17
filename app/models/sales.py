@@ -11,6 +11,7 @@ class SalesInvoice(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    subsidiary_id = db.Column(db.Integer, db.ForeignKey("subsidiaries.id"), nullable=False)
     number = db.Column(db.String(30), nullable=False)
     date = db.Column(db.Date, nullable=False, default=datetime.utcnow)
     customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=False)
@@ -79,6 +80,7 @@ class Receipt(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    subsidiary_id = db.Column(db.Integer, db.ForeignKey("subsidiaries.id"), nullable=False)
     number = db.Column(db.String(30), nullable=False)
     date = db.Column(db.Date, nullable=False, default=datetime.utcnow)
     customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=False)

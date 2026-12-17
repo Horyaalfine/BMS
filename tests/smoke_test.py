@@ -2386,3 +2386,38 @@ with app.app_context():
 print("69f. partner_balance() correctly isolates the same shared Supplier's balance per subsidiary OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation)")
+
+# ==================== SUBSIDIARY HIERARCHY: TRANSACTION HEADERS ====================
+# Every transaction header now carries its own subsidiary_id (stamped from
+# the active subsidiary at creation time), and list views are scoped to it
+# -- not just GL postings (Phase 2) and masters (Phase 1). Prove both ends:
+# a document created while on Branch Two is stamped with Branch Two's own
+# id, shows up in Branch Two's own list view, and is invisible from Main's.
+with app.app_context():
+    from app.models.masters import StockLocation as _StockLocation70
+    br2_location_id = _StockLocation70.query.filter_by(subsidiary_id=branch2_id).first().id
+
+r = post("/setup/subsidiaries/switch", {"subsidiary_id": str(branch2_id)})
+assert r.status_code < 400
+
+r = post("/sales/invoices/new", {
+    "customer_id": str(cust5a_id), "location_id": str(br2_location_id), "is_credit": "on",
+    "item_id": [str(svc_item_id)], "qty": ["1"], "unit_price": ["50.00"], "vat_rate": ["0"],
+})
+with app.app_context():
+    from app.models.sales import SalesInvoice as _SalesInvoice70
+    br2_invoice = _SalesInvoice70.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice70.id.desc()).first()
+    assert br2_invoice.subsidiary_id == branch2_id, \
+        "A Sales Invoice created while Branch Two is active must be stamped with Branch Two's own subsidiary_id"
+    br2_invoice_number = br2_invoice.number
+print("70a. Creating a Sales Invoice while Branch Two is active stamps it with Branch Two's subsidiary_id OK")
+
+r = get("/sales/invoices")
+assert br2_invoice_number.encode() in r.data
+r = post("/setup/subsidiaries/switch", {"subsidiary_id": str(main_sub69.id)})
+r = get("/sales/invoices")
+assert br2_invoice_number.encode() not in r.data, \
+    "A Branch Two invoice must not appear in the Sales Invoice list while Main is the active subsidiary"
+print("70b. Sales Invoice list view is scoped to the active subsidiary OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping)")

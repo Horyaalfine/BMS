@@ -89,6 +89,7 @@ def _post_supplier_payment(company_id, supplier_id, paid_from_account_id, amount
     form's "Cash Paid" quick full-payment option."""
     payment = Payment(
         company_id=company_id,
+        subsidiary_id=subsidiary_service.active_subsidiary_id(),
         number=next_number(Payment, company_id, "payment"),
         date=datetime.utcnow().date(),
         supplier_id=supplier_id,
@@ -122,7 +123,7 @@ def _post_supplier_payment(company_id, supplier_id, paid_from_account_id, amount
 @bp.route("/invoices")
 @login_required
 def invoice_list():
-    q = PurchaseInvoice.query.filter_by(company_id=current_user.company_id)
+    q = PurchaseInvoice.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id())
 
     supplier_id = request.args.get("supplier_id", type=int)
     status = request.args.get("status") or ""
@@ -245,6 +246,7 @@ def invoice_new():
 
         invoice = PurchaseInvoice(
             company_id=current_user.company_id,
+            subsidiary_id=subsidiary_service.active_subsidiary_id(),
             number=next_number(PurchaseInvoice, current_user.company_id, "purchase_invoice"),
             supplier_ref=request.form.get("supplier_ref"),
             date=datetime.utcnow().date(),
@@ -536,6 +538,7 @@ def invoice_amend(invoice_id):
 
     new_invoice = PurchaseInvoice(
         company_id=current_user.company_id,
+        subsidiary_id=original.subsidiary_id,
         number=next_number(PurchaseInvoice, current_user.company_id, "purchase_invoice"),
         supplier_ref=original.supplier_ref,
         date=datetime.utcnow().date(),
@@ -616,7 +619,7 @@ def invoice_amend(invoice_id):
 @bp.route("/payments")
 @login_required
 def payment_list():
-    rows = Payment.query.filter_by(company_id=current_user.company_id).order_by(Payment.id.desc()).all()
+    rows = Payment.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).order_by(Payment.id.desc()).all()
     return render_template("purchase/payment_list.html", rows=rows)
 
 
@@ -721,7 +724,7 @@ def payment_pdf(payment_id):
 @bp.route("/returns")
 @login_required
 def return_list():
-    rows = PurchaseReturn.query.filter_by(company_id=current_user.company_id).order_by(PurchaseReturn.id.desc()).all()
+    rows = PurchaseReturn.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).order_by(PurchaseReturn.id.desc()).all()
     return render_template("purchase/return_list.html", rows=rows)
 
 
@@ -732,7 +735,7 @@ def return_new():
     items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
     locations = StockLocation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).all()
     invoices = (
-        PurchaseInvoice.query.filter_by(company_id=current_user.company_id, status=POSTED)
+        PurchaseInvoice.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), status=POSTED)
         .order_by(PurchaseInvoice.id.desc()).limit(200).all()
     )
 
@@ -752,6 +755,7 @@ def return_new():
 
         debit_note = PurchaseReturn(
             company_id=current_user.company_id,
+            subsidiary_id=subsidiary_service.active_subsidiary_id(),
             number=next_number(PurchaseReturn, current_user.company_id, "purchase_return"),
             date=datetime.utcnow().date(),
             supplier_id=supplier_id,
@@ -865,6 +869,7 @@ def return_amend(return_id):
 
     new_return = PurchaseReturn(
         company_id=current_user.company_id,
+        subsidiary_id=original.subsidiary_id,
         number=next_number(PurchaseReturn, current_user.company_id, "purchase_return"),
         date=datetime.utcnow().date(),
         supplier_id=original.supplier_id,
@@ -936,7 +941,7 @@ def return_amend(return_id):
 @bp.route("/orders")
 @login_required
 def order_list():
-    rows = PurchaseOrder.query.filter_by(company_id=current_user.company_id).order_by(PurchaseOrder.id.desc()).all()
+    rows = PurchaseOrder.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).order_by(PurchaseOrder.id.desc()).all()
     return render_template("purchase/order_list.html", rows=rows)
 
 
@@ -961,6 +966,7 @@ def order_new():
 
         po = PurchaseOrder(
             company_id=current_user.company_id,
+            subsidiary_id=subsidiary_service.active_subsidiary_id(),
             number=next_number(PurchaseOrder, current_user.company_id, "purchase_order"),
             date=datetime.utcnow().date(),
             supplier_id=supplier_id,
@@ -1023,6 +1029,7 @@ def order_to_invoice(order_id):
 
     invoice = PurchaseInvoice(
         company_id=current_user.company_id,
+        subsidiary_id=po.subsidiary_id,
         number=next_number(PurchaseInvoice, current_user.company_id, "purchase_invoice"),
         date=datetime.utcnow().date(),
         supplier_id=po.supplier_id,

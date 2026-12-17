@@ -36,7 +36,7 @@ def _accounts():
 @bp.route("/expenses")
 @login_required
 def expense_list():
-    rows = ExpenseEntry.query.filter_by(company_id=current_user.company_id).order_by(ExpenseEntry.id.desc()).all()
+    rows = ExpenseEntry.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).order_by(ExpenseEntry.id.desc()).all()
     return render_template("general/expense_list.html", rows=rows)
 
 
@@ -52,6 +52,7 @@ def expense_new():
 
         expense = ExpenseEntry(
             company_id=current_user.company_id,
+            subsidiary_id=subsidiary_service.active_subsidiary_id(),
             number=next_number(ExpenseEntry, current_user.company_id, "expense"),
             date=datetime.utcnow().date(),
             expense_account_id=expense_account_id,
@@ -110,6 +111,7 @@ def expense_amend(expense_id):
 
     expense = ExpenseEntry(
         company_id=current_user.company_id,
+        subsidiary_id=original.subsidiary_id,
         number=next_number(ExpenseEntry, current_user.company_id, "expense"),
         date=datetime.utcnow().date(),
         expense_account_id=original.expense_account_id,
@@ -140,7 +142,7 @@ def expense_amend(expense_id):
 @bp.route("/expense-invoices")
 @login_required
 def expense_invoice_list():
-    rows = ExpenseInvoice.query.filter_by(company_id=current_user.company_id).order_by(ExpenseInvoice.id.desc()).all()
+    rows = ExpenseInvoice.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).order_by(ExpenseInvoice.id.desc()).all()
     cash_bank = [a for a in _accounts() if a.control_type in (CONTROL_BANK, CONTROL_CASH)]
     return render_template("general/expense_invoice_list.html", rows=rows, cash_bank=cash_bank)
 
@@ -161,6 +163,7 @@ def expense_invoice_new():
 
         invoice = ExpenseInvoice(
             company_id=current_user.company_id,
+            subsidiary_id=subsidiary_service.active_subsidiary_id(),
             number=next_number(ExpenseInvoice, current_user.company_id, "expense_invoice"),
             date=datetime.utcnow().date(),
             due_date=datetime.strptime(due_date, "%Y-%m-%d").date() if due_date else None,
@@ -281,6 +284,7 @@ def expense_invoice_amend(invoice_id):
 
     invoice = ExpenseInvoice(
         company_id=current_user.company_id,
+        subsidiary_id=original.subsidiary_id,
         number=next_number(ExpenseInvoice, current_user.company_id, "expense_invoice"),
         date=datetime.utcnow().date(),
         due_date=original.due_date,
@@ -327,7 +331,7 @@ def expense_invoice_amend(invoice_id):
 @bp.route("/fund-transfers")
 @login_required
 def fund_transfer_list():
-    rows = FundTransfer.query.filter_by(company_id=current_user.company_id).order_by(FundTransfer.id.desc()).all()
+    rows = FundTransfer.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).order_by(FundTransfer.id.desc()).all()
     return render_template("general/fund_transfer_list.html", rows=rows)
 
 
@@ -343,6 +347,7 @@ def fund_transfer_new():
 
         ft = FundTransfer(
             company_id=current_user.company_id,
+            subsidiary_id=subsidiary_service.active_subsidiary_id(),
             number=next_number(FundTransfer, current_user.company_id, "fund_transfer"),
             date=datetime.utcnow().date(),
             from_account_id=from_account_id,
@@ -401,6 +406,7 @@ def fund_transfer_amend(ft_id):
 
     ft = FundTransfer(
         company_id=current_user.company_id,
+        subsidiary_id=original.subsidiary_id,
         number=next_number(FundTransfer, current_user.company_id, "fund_transfer"),
         date=datetime.utcnow().date(),
         from_account_id=original.from_account_id,
@@ -432,7 +438,7 @@ def fund_transfer_amend(ft_id):
 @login_required
 def amaano_txn_list():
     rows = (
-        AmaanoTransaction.query.filter_by(company_id=current_user.company_id)
+        AmaanoTransaction.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id())
         .order_by(AmaanoTransaction.id.desc()).all()
     )
     # partner_balance() returns dr - cr; a depositor is credit-normal (we
@@ -482,6 +488,7 @@ def amaano_txn_new():
 
         txn = AmaanoTransaction(
             company_id=current_user.company_id,
+            subsidiary_id=subsidiary_service.active_subsidiary_id(),
             number=next_number(AmaanoTransaction, current_user.company_id, "amaano_txn"),
             date=datetime.utcnow().date(),
             depositor_id=depositor_id,
@@ -549,6 +556,7 @@ def amaano_txn_amend(txn_id):
     ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_DEPOSITOR).first()
     txn = AmaanoTransaction(
         company_id=current_user.company_id,
+        subsidiary_id=original.subsidiary_id,
         number=next_number(AmaanoTransaction, current_user.company_id, "amaano_txn"),
         date=datetime.utcnow().date(),
         depositor_id=original.depositor_id,
@@ -650,7 +658,7 @@ def journal_cancel(entry_id):
 @bp.route("/dc-book")
 @login_required
 def dc_list():
-    rows = DeliveryChallan.query.filter_by(company_id=current_user.company_id).order_by(DeliveryChallan.id.desc()).all()
+    rows = DeliveryChallan.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).order_by(DeliveryChallan.id.desc()).all()
     return render_template("general/dc_list.html", rows=rows)
 
 
@@ -674,6 +682,7 @@ def dc_new():
 
         dc = DeliveryChallan(
             company_id=current_user.company_id,
+            subsidiary_id=subsidiary_service.active_subsidiary_id(),
             number=next_number(DeliveryChallan, current_user.company_id, "delivery_challan"),
             date=datetime.utcnow().date(),
             customer_id=customer_id,
