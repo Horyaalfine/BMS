@@ -9,13 +9,14 @@ from app.models.coa import Account, DEBIT_NATURE, ASSET, LIABILITY, EQUITY, INCO
 from app.models.masters import Customer, Supplier, Depositor, Shareholder
 from app.models.gl import JournalLine, JournalEntry, DR, CR
 from app.services.gl_service import account_balance, partner_balance
+from app.services import subsidiary_service
 from app.utils import render_printable
 
 bp = Blueprint("reports", __name__)
 
 
 def _trial_balance_rows(as_of_date=None):
-    accounts = Account.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Account.code).all()
+    accounts = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), is_active=True).order_by(Account.code).all()
     rows = []
     total_dr = Decimal("0")
     total_cr = Decimal("0")
@@ -73,8 +74,8 @@ def trial_balance_export():
 @bp.route("/profit-and-loss")
 @login_required
 def profit_and_loss():
-    income_accts = Account.query.filter_by(company_id=current_user.company_id, is_active=True, type=INCOME).order_by(Account.code).all()
-    expense_accts = Account.query.filter_by(company_id=current_user.company_id, is_active=True, type=EXPENSE).order_by(Account.code).all()
+    income_accts = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), is_active=True, type=INCOME).order_by(Account.code).all()
+    expense_accts = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), is_active=True, type=EXPENSE).order_by(Account.code).all()
 
     income_rows = [{"account": a, "amount": account_balance(a.id)} for a in income_accts]
     expense_rows = [{"account": a, "amount": account_balance(a.id)} for a in expense_accts]
@@ -92,11 +93,11 @@ def profit_and_loss():
 @bp.route("/balance-sheet")
 @login_required
 def balance_sheet():
-    asset_accts = Account.query.filter_by(company_id=current_user.company_id, is_active=True, type=ASSET).order_by(Account.code).all()
-    liability_accts = Account.query.filter_by(company_id=current_user.company_id, is_active=True, type=LIABILITY).order_by(Account.code).all()
-    equity_accts = Account.query.filter_by(company_id=current_user.company_id, is_active=True, type=EQUITY).order_by(Account.code).all()
-    income_accts = Account.query.filter_by(company_id=current_user.company_id, is_active=True, type=INCOME).all()
-    expense_accts = Account.query.filter_by(company_id=current_user.company_id, is_active=True, type=EXPENSE).all()
+    asset_accts = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), is_active=True, type=ASSET).order_by(Account.code).all()
+    liability_accts = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), is_active=True, type=LIABILITY).order_by(Account.code).all()
+    equity_accts = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), is_active=True, type=EQUITY).order_by(Account.code).all()
+    income_accts = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), is_active=True, type=INCOME).all()
+    expense_accts = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), is_active=True, type=EXPENSE).all()
 
     asset_rows = [{"account": a, "amount": account_balance(a.id)} for a in asset_accts]
     liability_rows = [{"account": a, "amount": account_balance(a.id)} for a in liability_accts]
@@ -442,7 +443,7 @@ def account_ledger():
     but this covers everything else: VAT accounts, expense accounts,
     group-less equity accounts, etc.)."""
     account_id = request.args.get("account_id", type=int)
-    account = Account.query.filter_by(id=account_id, company_id=current_user.company_id).first_or_404()
+    account = Account.query.filter_by(id=account_id, subsidiary_id=subsidiary_service.active_subsidiary_id()).first_or_404()
     lines = []
     balance = Decimal("0")
     q = (
@@ -461,7 +462,7 @@ def account_ledger():
 @login_required
 def cash_bank():
     accounts = Account.query.filter(
-        Account.company_id == current_user.company_id,
+        Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
         Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
     ).all()
     account_id = request.args.get("account_id", type=int)
@@ -483,7 +484,7 @@ def cash_bank():
 
 
 def _cash_bank_data(account_id):
-    selected = Account.query.filter_by(id=account_id, company_id=current_user.company_id).first_or_404()
+    selected = Account.query.filter_by(id=account_id, subsidiary_id=subsidiary_service.active_subsidiary_id()).first_or_404()
     lines = []
     balance = Decimal("0")
     q = (

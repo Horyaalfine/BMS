@@ -12,7 +12,7 @@ from app.models.sales import SalesInvoice, SalesInvoiceLine, Receipt, DRAFT, POS
 from app.models.returns import SalesReturn, SalesReturnLine
 from app.models.pipeline import ProformaInvoice, ProformaInvoiceLine, OPEN, CONVERTED, CANCELLED as PIPE_CANCELLED
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES
-from app.services import gl_service, stock_service
+from app.services import gl_service, stock_service, subsidiary_service
 from app.services.numbering import next_number
 from app.utils import require_role, render_printable
 
@@ -20,7 +20,7 @@ bp = Blueprint("sales", __name__)
 
 
 def _control_account(control_type):
-    return Account.query.filter_by(company_id=current_user.company_id, control_type=control_type).first()
+    return Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=control_type).first()
 
 
 def _sales_invoice_in_use(invoice_id):
@@ -96,9 +96,9 @@ def invoice_list():
 def invoice_new():
     customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
     items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
-    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    locations = StockLocation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).all()
     cash_bank = Account.query.filter(
-        Account.company_id == current_user.company_id,
+        Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
         Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
     ).all()
 
@@ -170,9 +170,9 @@ def invoice_new():
         invoice.status = POSTED
 
         customer_ctrl = _control_account(CONTROL_CUSTOMER)
-        sales_acct = Account.query.filter_by(company_id=current_user.company_id, code="4000").first()
-        vat_output = Account.query.filter_by(company_id=current_user.company_id, code="2200").first()
-        cogs_acct = Account.query.filter_by(company_id=current_user.company_id, code="5000").first()
+        sales_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="4000").first()
+        vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
+        cogs_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5000").first()
         stock_acct = _control_account(CONTROL_STOCK)
 
         lines = []
@@ -227,9 +227,9 @@ def invoice_edit(invoice_id):
 
     customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
     items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
-    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    locations = StockLocation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).all()
     cash_bank = Account.query.filter(
-        Account.company_id == current_user.company_id,
+        Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
         Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
     ).all()
 
@@ -298,9 +298,9 @@ def invoice_edit(invoice_id):
         invoice.status = POSTED
 
         customer_ctrl = _control_account(CONTROL_CUSTOMER)
-        sales_acct = Account.query.filter_by(company_id=current_user.company_id, code="4000").first()
-        vat_output = Account.query.filter_by(company_id=current_user.company_id, code="2200").first()
-        cogs_acct = Account.query.filter_by(company_id=current_user.company_id, code="5000").first()
+        sales_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="4000").first()
+        vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
+        cogs_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5000").first()
         stock_acct = _control_account(CONTROL_STOCK)
 
         lines = []
@@ -425,9 +425,9 @@ def invoice_amend(invoice_id):
     new_invoice.status = POSTED
 
     customer_ctrl = _control_account(CONTROL_CUSTOMER)
-    sales_acct = Account.query.filter_by(company_id=current_user.company_id, code="4000").first()
-    vat_output = Account.query.filter_by(company_id=current_user.company_id, code="2200").first()
-    cogs_acct = Account.query.filter_by(company_id=current_user.company_id, code="5000").first()
+    sales_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="4000").first()
+    vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
+    cogs_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5000").first()
     stock_acct = _control_account(CONTROL_STOCK)
 
     header_account_id = payment_account_id or (customer_ctrl.id if new_invoice.is_credit else None)
@@ -468,7 +468,7 @@ def receipt_list():
 def receipt_new():
     customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
     cash_bank = Account.query.filter(
-        Account.company_id == current_user.company_id,
+        Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
         Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
     ).all()
 
@@ -614,7 +614,7 @@ def return_list():
 def return_new():
     customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
     items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
-    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    locations = StockLocation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).all()
     invoices = (
         SalesInvoice.query.filter_by(company_id=current_user.company_id, status=POSTED)
         .order_by(SalesInvoice.id.desc()).limit(200).all()
@@ -684,9 +684,9 @@ def return_new():
         credit_note.status = POSTED
 
         customer_ctrl = _control_account(CONTROL_CUSTOMER)
-        sales_acct = Account.query.filter_by(company_id=current_user.company_id, code="4000").first()
-        vat_output = Account.query.filter_by(company_id=current_user.company_id, code="2200").first()
-        cogs_acct = Account.query.filter_by(company_id=current_user.company_id, code="5000").first()
+        sales_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="4000").first()
+        vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
+        cogs_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5000").first()
         stock_acct = _control_account(CONTROL_STOCK)
 
         lines = [
@@ -787,9 +787,9 @@ def return_amend(return_id):
     new_return.status = POSTED
 
     customer_ctrl = _control_account(CONTROL_CUSTOMER)
-    sales_acct = Account.query.filter_by(company_id=current_user.company_id, code="4000").first()
-    vat_output = Account.query.filter_by(company_id=current_user.company_id, code="2200").first()
-    cogs_acct = Account.query.filter_by(company_id=current_user.company_id, code="5000").first()
+    sales_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="4000").first()
+    vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
+    cogs_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5000").first()
     stock_acct = _control_account(CONTROL_STOCK)
 
     lines = [gl_service.dr(sales_acct.id, subtotal, memo=f"Sales return {new_return.number} (amendment of {original.number})")]
@@ -879,9 +879,9 @@ def proforma_new():
 @login_required
 def proforma_view(proforma_id):
     proforma = ProformaInvoice.query.filter_by(id=proforma_id, company_id=current_user.company_id).first_or_404()
-    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    locations = StockLocation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).all()
     cash_bank = Account.query.filter(
-        Account.company_id == current_user.company_id,
+        Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
         Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
     ).all()
     return render_template("sales/proforma_view.html", proforma=proforma, locations=locations, cash_bank=cash_bank)
@@ -946,9 +946,9 @@ def proforma_to_invoice(proforma_id):
     invoice.status = POSTED
 
     customer_ctrl = _control_account(CONTROL_CUSTOMER)
-    sales_acct = Account.query.filter_by(company_id=current_user.company_id, code="4000").first()
-    vat_output = Account.query.filter_by(company_id=current_user.company_id, code="2200").first()
-    cogs_acct = Account.query.filter_by(company_id=current_user.company_id, code="5000").first()
+    sales_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="4000").first()
+    vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
+    cogs_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5000").first()
     stock_acct = _control_account(CONTROL_STOCK)
 
     lines = []

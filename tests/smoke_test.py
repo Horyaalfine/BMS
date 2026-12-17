@@ -443,6 +443,12 @@ with app.app_context():
     fourth = _Company4.query.filter_by(name="Fourth Co").first()
     assert str(fourth.vat_rate) == "17.50", fourth.vat_rate
     fourth_id = fourth.id
+    # partner_balance() is scoped by subsidiary_id, not company_id -- this
+    # test's tenant has exactly one subsidiary until section 69 adds a
+    # second, so this is the right id for every partner_balance() call
+    # below until then.
+    from app.services import subsidiary_service as _subservice4
+    fourth_sub_id = _subservice4.root_subsidiary(fourth_id).id
 print("38a. Company VAT rate set at registration OK")
 
 r = get("/setup/startup")
@@ -729,8 +735,8 @@ with app.app_context():
     item5_id = _Item5.query.filter_by(code="ITM-EDIT", company_id=fourth_id).first().id
     # CUS0001/SUP0001 already carry balances from earlier sections in this
     # same company — snapshot them so we can assert deltas, not absolutes.
-    cust5a_bal0 = _gl5.partner_balance(fourth_id, "customer", cust5a_id)
-    sup5a_bal0 = _gl5.partner_balance(fourth_id, "supplier", sup5a_id)
+    cust5a_bal0 = _gl5.partner_balance(fourth_sub_id, "customer", cust5a_id)
+    sup5a_bal0 = _gl5.partner_balance(fourth_sub_id, "supplier", sup5a_id)
 
 # --- Purchase Invoice: edit (qty + supplier change), then delete ---
 post("/purchase/invoices/new", {
@@ -757,11 +763,11 @@ with app.app_context():
     assert len(pinv5.lines) == 1 and pinv5.lines[0].qty == _D("70")
     stock5 = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))
     assert stock5[0] == _D("70.000"), stock5
-    assert _gl5.partner_balance(fourth_id, "supplier", sup5a_id) == sup5a_bal0
+    assert _gl5.partner_balance(fourth_sub_id, "supplier", sup5a_id) == sup5a_bal0
     # 70 * 10 = 700 subtotal + 20% VAT = 840 — no transport/other charges are
     # entered on this form any more (they go via a Landed Cost Voucher).
-    assert _gl5.partner_balance(fourth_id, "supplier", sup5b_id) == _D("-840.00"), \
-        _gl5.partner_balance(fourth_id, "supplier", sup5b_id)
+    assert _gl5.partner_balance(fourth_sub_id, "supplier", sup5b_id) == _D("-840.00"), \
+        _gl5.partner_balance(fourth_sub_id, "supplier", sup5b_id)
 print("45b. Purchase Invoice edit re-posts GL + stock correctly (old postings fully reversed) OK")
 
 post(f"/purchase/invoices/{pinv5_id}/delete", {})
@@ -769,7 +775,7 @@ with app.app_context():
     assert _PurchaseInvoice5.query.get(pinv5_id) is None
     stock5 = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))
     assert stock5[0] == _D("0.000"), stock5
-    assert _gl5.partner_balance(fourth_id, "supplier", sup5b_id) == _D("0.00")
+    assert _gl5.partner_balance(fourth_sub_id, "supplier", sup5b_id) == _D("0.00")
 print("45c. Purchase Invoice delete fully reverses GL + stock and removes the invoice OK")
 
 # --- Sales Invoice: edit (qty + customer change), then delete ---
@@ -800,8 +806,8 @@ with app.app_context():
     assert sinv5.total == _D("8") * 25 * _D("1.2")
     stock5_after_edit = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))
     assert stock5_after_edit[0] == stock5_before[0] - 8, (stock5_after_edit, stock5_before)
-    assert _gl5.partner_balance(fourth_id, "customer", cust5a_id) == cust5a_bal0
-    assert _gl5.partner_balance(fourth_id, "customer", cust5b_id) == _D("8") * 25 * _D("1.2")
+    assert _gl5.partner_balance(fourth_sub_id, "customer", cust5a_id) == cust5a_bal0
+    assert _gl5.partner_balance(fourth_sub_id, "customer", cust5b_id) == _D("8") * 25 * _D("1.2")
 print("45d. Sales Invoice edit re-posts GL + stock correctly (old postings fully reversed) OK")
 
 post(f"/sales/invoices/{sinv5_id}/delete", {})
@@ -809,7 +815,7 @@ with app.app_context():
     assert _SalesInvoice5.query.get(sinv5_id) is None
     stock5_after_delete = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))
     assert stock5_after_delete[0] == stock5_before[0], (stock5_after_delete, stock5_before)
-    assert _gl5.partner_balance(fourth_id, "customer", cust5b_id) == _D("0.00")
+    assert _gl5.partner_balance(fourth_sub_id, "customer", cust5b_id) == _D("0.00")
 print("45e. Sales Invoice delete fully reverses GL + stock and removes the invoice OK")
 
 # --- Locked once a Receipt/Payment/Return references the invoice ---
@@ -1011,7 +1017,7 @@ assert b"saved" in r.data
 with app.app_context():
     from app.models.masters import Shareholder as _Shareholder48
     jane_id = _Shareholder48.query.filter_by(company_id=fourth_id, name="Jane Investor").first().id
-    jane_bal = _gl5.partner_balance(fourth_id, "shareholder", jane_id)
+    jane_bal = _gl5.partner_balance(fourth_sub_id, "shareholder", jane_id)
     # partner_balance() is positive=debit/negative=credit; capital invested
     # is a credit to the shareholder's capital account, so -5000.00 here.
     assert jane_bal == _D("-5000.00"), jane_bal
@@ -1032,7 +1038,7 @@ assert b"saved" in r.data
 with app.app_context():
     from app.models.masters import Depositor as _Depositor48
     dep48_id = _Depositor48.query.filter_by(company_id=fourth_id, name="Family Deposit").first().id
-    dep48_bal = _gl5.partner_balance(fourth_id, "depositor", dep48_id)
+    dep48_bal = _gl5.partner_balance(fourth_sub_id, "depositor", dep48_id)
     assert dep48_bal == _D("-1200.00"), dep48_bal
 r = get(f"/reports/depositor-statement?depositor_id={dep48_id}")
 assert b"1200.00" in r.data and b"Family Deposit" in r.data
@@ -1079,7 +1085,7 @@ print("49b. Posting transport_amount/other_charges to the form has no effect, bu
 #     money, not the full customer master list. Their name still shows
 #     correctly on the invoice/receipt itself either way.
 with app.app_context():
-    cust50_bal0 = _gl5.partner_balance(fourth_id, "customer", cust5b_id)
+    cust50_bal0 = _gl5.partner_balance(fourth_sub_id, "customer", cust5b_id)
 
 r = post("/sales/invoices/new", {
     "customer_id": str(cust5b_id), "location_id": str(loc4_id),
@@ -1091,7 +1097,7 @@ with app.app_context():
     cash_sale5 = _SalesInvoice5.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice5.id.desc()).first()
     assert cash_sale5.is_credit is False
     # No new receivable was created for this customer by a cash sale.
-    assert _gl5.partner_balance(fourth_id, "customer", cust5b_id) == cust50_bal0
+    assert _gl5.partner_balance(fourth_sub_id, "customer", cust5b_id) == cust50_bal0
 print("50a. Cash sale posts straight to bank, not to the customer's receivable OK")
 
 with app.app_context():
@@ -1103,7 +1109,7 @@ print("50b. Cash sale invoice/receipt still shows the customer's name OK")
 
 coa_html_50 = get("/coa/").data.decode()
 with app.app_context():
-    cust5b_has_balance = _gl5.partner_balance(fourth_id, "customer", cust5b_id) != 0
+    cust5b_has_balance = _gl5.partner_balance(fourth_sub_id, "customer", cust5b_id) != 0
 if not cust5b_has_balance:
     assert cust5b_name not in coa_html_50, (
         f"{cust5b_name} has a zero balance (cash sale only) but still appears "
@@ -1206,8 +1212,8 @@ with app.app_context():
     item4_cost_before = _Item4.query.get(int(item4_id)).cost_price
 
 with app.app_context():
-    sup5a_bal0 = _gl5.partner_balance(fourth_id, "supplier", sup5a_id)
-    sup5b_bal0 = _gl5.partner_balance(fourth_id, "supplier", sup5b_id)
+    sup5a_bal0 = _gl5.partner_balance(fourth_sub_id, "supplier", sup5a_id)
+    sup5b_bal0 = _gl5.partner_balance(fourth_sub_id, "supplier", sup5b_id)
 
 r = post("/stock/landed-cost-vouchers/new", {
     "purchase_invoice_id": str(pinv52_id), "distribute_basis": "amount",
@@ -1229,8 +1235,8 @@ with app.app_context():
     assert lb52.landed_unit_cost == _D("4.00"), lb52.landed_unit_cost    # 2 + (80/130*130)/40 = 2+2=4
     # Each named supplier now has a real payable for their own charge —
     # not a cash/bank payment — alongside whatever they already owed.
-    assert _gl5.partner_balance(fourth_id, "supplier", sup5a_id) == sup5a_bal0 - _D("91.00")
-    assert _gl5.partner_balance(fourth_id, "supplier", sup5b_id) == sup5b_bal0 - _D("39.00")
+    assert _gl5.partner_balance(fourth_sub_id, "supplier", sup5a_id) == sup5a_bal0 - _D("91.00")
+    assert _gl5.partner_balance(fourth_sub_id, "supplier", sup5b_id) == sup5b_bal0 - _D("39.00")
     # Item master's last-known cost nudged up by its own per-unit share too.
     assert _Item4.query.get(int(item4_id)).cost_price == item4_cost_before + _D("5.00")
 print("52a. Landed Cost Voucher books a payable per named charge supplier and raises each line's landed unit cost OK")
@@ -1481,7 +1487,7 @@ r = post("/general/amaano-transactions/new", {
 print("57a. Amaano deposit transaction posted OK")
 
 with app.app_context():
-    owed_after_deposit = -_gl5.partner_balance(fourth_id, "depositor", dep48_id)
+    owed_after_deposit = -_gl5.partner_balance(fourth_sub_id, "depositor", dep48_id)
 assert owed_after_deposit == _D("1700.00"), owed_after_deposit  # 1200 opening + 500 top-up
 print("57b. Depositor balance (amount owed) increased by the new deposit OK")
 
@@ -1491,7 +1497,7 @@ r = post("/general/amaano-transactions/new", {
 })
 assert b"only has" in r.data
 with app.app_context():
-    owed_unchanged = -_gl5.partner_balance(fourth_id, "depositor", dep48_id)
+    owed_unchanged = -_gl5.partner_balance(fourth_sub_id, "depositor", dep48_id)
 assert owed_unchanged == _D("1700.00"), owed_unchanged
 print("57c. Over-withdrawal beyond the current Amaano balance is rejected OK")
 
@@ -1500,7 +1506,7 @@ r = post("/general/amaano-transactions/new", {
     "cash_account_id": bank4_id, "amount": "300", "narration": "Partial withdrawal",
 })
 with app.app_context():
-    owed_after_withdrawal = -_gl5.partner_balance(fourth_id, "depositor", dep48_id)
+    owed_after_withdrawal = -_gl5.partner_balance(fourth_sub_id, "depositor", dep48_id)
 assert owed_after_withdrawal == _D("1400.00"), owed_after_withdrawal
 print("57d. Withdrawal reduces the amount owed OK")
 
@@ -1657,7 +1663,7 @@ print("59d. Purchase Invoice list shows the real PO No. for an invoice converted
 
 # "Cash Paid in full" quick payment
 with app.app_context():
-    sup5a_owed_before59 = -_gl5.partner_balance(fourth_id, "supplier", sup5a_id)
+    sup5a_owed_before59 = -_gl5.partner_balance(fourth_sub_id, "supplier", sup5a_id)
 r = post("/purchase/invoices/new", {
     "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
     "cash_paid": "on", "paid_from_account_id": str(bank4_id),
@@ -1665,7 +1671,7 @@ r = post("/purchase/invoices/new", {
 })
 assert b"posted" in r.data
 with app.app_context():
-    sup5a_owed_after59 = -_gl5.partner_balance(fourth_id, "supplier", sup5a_id)
+    sup5a_owed_after59 = -_gl5.partner_balance(fourth_sub_id, "supplier", sup5a_id)
     assert sup5a_owed_after59 == sup5a_owed_before59, (sup5a_owed_before59, sup5a_owed_after59)
 print("59e. 'Cash paid in full' immediately posts a full payment, leaving no balance owed OK")
 
@@ -1681,7 +1687,7 @@ with app.app_context():
     stock60_before = _stock5.current_balance(fourth_id, item5_id, loc4_id)
     sales_acct60 = _Account44.query.filter_by(company_id=fourth_id, code="4000").first()
     sales_bal60_before = _gl5.account_balance(sales_acct60.id)
-    cust5a_bal60_before = _gl5.partner_balance(fourth_id, "customer", cust5a_id)
+    cust5a_bal60_before = _gl5.partner_balance(fourth_sub_id, "customer", cust5a_id)
 
 r = post("/sales/invoices/new", {
     "customer_id": str(cust5a_id), "location_id": str(loc4_id), "is_credit": "on", "payment_terms_days": "14",
@@ -1703,7 +1709,7 @@ with app.app_context():
     assert si60_after_cancel.status == _CANCELLED60
     assert _stock5.current_balance(fourth_id, item5_id, loc4_id)[0] == stock60_before[0]  # qty restored (value may carry a penny of weighted-avg rounding)
     assert _gl5.account_balance(sales_acct60.id) == sales_bal60_before  # GL reversed
-    assert _gl5.partner_balance(fourth_id, "customer", cust5a_id) == cust5a_bal60_before
+    assert _gl5.partner_balance(fourth_sub_id, "customer", cust5a_id) == cust5a_bal60_before
 cancelled_view60 = get(f"/sales/invoices/{si60_id}").data.decode()
 assert "Cancelled" in cancelled_view60 and ">Amend<" in cancelled_view60
 print("60b. Cancelling a Sales Invoice reverses its GL + stock effects but keeps the (now Cancelled) record OK")
@@ -1736,7 +1742,7 @@ with app.app_context():
     stock_acct60 = _Account44.query.filter_by(company_id=fourth_id, control_type="stock").first()
     stock_bal60_before = _gl5.account_balance(stock_acct60.id)
     pstock60_before = _stock5.current_balance(fourth_id, item5_id, loc4_id)
-    sup5a_bal60_before = _gl5.partner_balance(fourth_id, "supplier", sup5a_id)
+    sup5a_bal60_before = _gl5.partner_balance(fourth_sub_id, "supplier", sup5a_id)
 
 r = post("/purchase/invoices/new", {
     "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
@@ -1753,7 +1759,7 @@ with app.app_context():
     assert pi60_after.status == _CANCELLED60
     assert _stock5.current_balance(fourth_id, item5_id, loc4_id)[0] == pstock60_before[0]
     assert _gl5.account_balance(stock_acct60.id) == stock_bal60_before
-    assert _gl5.partner_balance(fourth_id, "supplier", sup5a_id) == sup5a_bal60_before
+    assert _gl5.partner_balance(fourth_sub_id, "supplier", sup5a_id) == sup5a_bal60_before
 print("60f. Cancelling a Purchase Invoice reverses its GL + stock effects but keeps the (now Cancelled) record OK")
 
 r = post(f"/purchase/invoices/{pi60_id}/amend", {})
@@ -1858,7 +1864,7 @@ print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables ba
 with app.app_context():
     from app.models.sales import Receipt as _Receipt5
     from app.models.purchase import Payment as _Payment5
-    cust5a_bal62_before = _gl5.partner_balance(fourth_id, "customer", cust5a_id)
+    cust5a_bal62_before = _gl5.partner_balance(fourth_sub_id, "customer", cust5a_id)
 
 r = post("/sales/invoices/new", {
     "customer_id": str(cust5a_id), "location_id": str(loc4_id), "is_credit": "on", "payment_terms_days": "14",
@@ -1884,7 +1890,7 @@ r = post(f"/sales/receipts/{rc62_id}/cancel", {})
 with app.app_context():
     rc62_after = _Receipt5.query.get(rc62_id)
     assert rc62_after.status == _CANCELLED60
-    assert _gl5.partner_balance(fourth_id, "customer", cust5a_id) == cust5a_bal62_before + si62.total  # receipt reversed, only the invoice remains owed
+    assert _gl5.partner_balance(fourth_sub_id, "customer", cust5a_id) == cust5a_bal62_before + si62.total  # receipt reversed, only the invoice remains owed
 unlocked62 = get(f"/sales/invoices/{si62_id}").data.decode()
 assert ">Cancel<" in unlocked62
 print("62b. Cancelling that Receipt reverses its GL effect and unlocks the invoice again OK")
@@ -1899,7 +1905,7 @@ print("62c. Amending a cancelled Receipt creates a new linked receipt, replaying
 
 # --- same for Payment, using the supplier side ---
 with app.app_context():
-    sup5a_bal62_before = _gl5.partner_balance(fourth_id, "supplier", sup5a_id)
+    sup5a_bal62_before = _gl5.partner_balance(fourth_sub_id, "supplier", sup5a_id)
 
 r = post("/purchase/invoices/new", {
     "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
@@ -1924,7 +1930,7 @@ print("62d. A Purchase Invoice with a Payment against it is locked OK")
 r = post(f"/purchase/payments/{pay62_id}/cancel", {})
 with app.app_context():
     assert _Payment5.query.get(pay62_id).status == _CANCELLED60
-    assert _gl5.partner_balance(fourth_id, "supplier", sup5a_id) == sup5a_bal62_before - pi62.total
+    assert _gl5.partner_balance(fourth_sub_id, "supplier", sup5a_id) == sup5a_bal62_before - pi62.total
 unlocked_pi62 = get(f"/purchase/invoices/{pi62_id}").data.decode()
 assert ">Cancel<" in unlocked_pi62
 print("62e. Cancelling that Payment reverses its GL effect and unlocks the invoice again OK")
@@ -2023,7 +2029,7 @@ print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables ba
 # ==================== CANCEL/AMEND LIFECYCLE: AMAANO TRANSACTION ====================
 with app.app_context():
     from app.models.general import AmaanoTransaction as _Amaano64
-    dep48_owed_before64 = -_gl5.partner_balance(fourth_id, "depositor", dep48_id)
+    dep48_owed_before64 = -_gl5.partner_balance(fourth_sub_id, "depositor", dep48_id)
 
 r = post("/general/amaano-transactions/new", {
     "depositor_id": dep48_id, "txn_type": "deposit", "cash_account_id": bank4_id, "amount": "50.00",
@@ -2032,13 +2038,13 @@ assert b"posted" in r.data.lower()
 with app.app_context():
     am64 = _Amaano64.query.filter_by(company_id=fourth_id).order_by(_Amaano64.id.desc()).first()
     am64_id, am64_je_id = am64.id, am64.journal_entry_id
-    assert -_gl5.partner_balance(fourth_id, "depositor", dep48_id) == dep48_owed_before64 + _D("50.00")
+    assert -_gl5.partner_balance(fourth_sub_id, "depositor", dep48_id) == dep48_owed_before64 + _D("50.00")
 
 r = post(f"/general/amaano-transactions/{am64_id}/cancel", {})
 with app.app_context():
     assert _Amaano64.query.get(am64_id).status == _CANCELLED60
     assert _JournalEntry63.query.get(am64_je_id).is_reversed
-    assert -_gl5.partner_balance(fourth_id, "depositor", dep48_id) == dep48_owed_before64
+    assert -_gl5.partner_balance(fourth_sub_id, "depositor", dep48_id) == dep48_owed_before64
 cancelled_am_list64 = get("/general/amaano-transactions").data.decode()
 assert "Cancelled" in cancelled_am_list64
 print("64a. Cancelling an Amaano deposit reverses its GL effect (depositor balance restored) OK")
@@ -2047,7 +2053,7 @@ r = post(f"/general/amaano-transactions/{am64_id}/amend", {})
 with app.app_context():
     new_am64 = _Amaano64.query.filter_by(amended_from_id=am64_id).first()
     assert new_am64 is not None and new_am64.status == _POSTED60 and new_am64.amount == _D("50.00")
-    assert -_gl5.partner_balance(fourth_id, "depositor", dep48_id) == dep48_owed_before64 + _D("50.00")
+    assert -_gl5.partner_balance(fourth_sub_id, "depositor", dep48_id) == dep48_owed_before64 + _D("50.00")
 print("64b. Amending a cancelled Amaano transaction creates a new linked transaction, replaying the same GL effect OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano)")
@@ -2347,5 +2353,36 @@ r = post("/setup/subsidiaries/switch", {"subsidiary_id": str(main_sub69.id)})
 r = get("/masters/locations")
 assert b"Main Warehouse" in r.data and b"Branch Two Warehouse" not in r.data
 print("69e. Switching back restores the root subsidiary's own scoped view OK")
+
+# partner_balance() isolation: the same shared Supplier master (sup5a_id)
+# has transacted against MAIN throughout this whole test run. Post a GL
+# entry for that same supplier directly against Branch Two's own Supplier
+# control account, and confirm each subsidiary sees only its own side --
+# this is the real safety property this whole batch exists to establish,
+# proven without needing a full UI flow with stock on a new location.
+with app.app_context():
+    from app.extensions import db as _db69
+    from app.services import gl_service as _gl69
+    from app.models.coa import CONTROL_SUPPLIER as _CONTROL_SUPPLIER69, CONTROL_BANK as _CONTROL_BANK69
+    main_sup_balance_before = _gl69.partner_balance(main_sub69.id, "supplier", sup5a_id)
+
+    branch2_supplier_ctrl = _Account69.query.filter_by(subsidiary_id=branch2_id, control_type=_CONTROL_SUPPLIER69).first()
+    branch2_bank = _Account69.query.filter_by(subsidiary_id=branch2_id, control_type=_CONTROL_BANK69).first()
+    entry69 = _gl69.post_journal(
+        fourth_id, None, "manual",
+        [
+            _gl69.dr(branch2_bank.id, "123.45", memo="Test: Branch Two isolated posting"),
+            _gl69.cr(branch2_supplier_ctrl.id, "123.45", partner_type="supplier", partner_id=sup5a_id, memo="Test: Branch Two isolated posting"),
+        ],
+        narration="Branch Two isolation test",
+    )
+    _db69.session.commit()
+
+    branch2_sup_balance = _gl69.partner_balance(branch2_id, "supplier", sup5a_id)
+    main_sup_balance_after = _gl69.partner_balance(main_sub69.id, "supplier", sup5a_id)
+    assert branch2_sup_balance == -_D("123.45"), branch2_sup_balance
+    assert main_sup_balance_after == main_sup_balance_before, \
+        "Posting against Branch Two's own supplier control account must not move Main's balance for the same shared supplier"
+print("69f. partner_balance() correctly isolates the same shared Supplier's balance per subsidiary OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation)")

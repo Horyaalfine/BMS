@@ -15,7 +15,7 @@ from app.models.sales import POSTED, CANCELLED
 from app.models.gl import JournalEntry
 from app.models.dc_book import DeliveryChallan, DeliveryChallanLine, DC_OPEN, DC_INVOICED, DC_RETURNED
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES, ROLE_WAREHOUSE
-from app.services import gl_service, stock_service
+from app.services import gl_service, stock_service, subsidiary_service
 from app.services.gl_service import partner_balance
 from app.services.numbering import next_number
 from app.utils import require_role, roles_required
@@ -27,7 +27,7 @@ def _accounts():
     # Group/header accounts (is_group=True) exist only to organize the Chart
     # of Accounts tree and cannot be posted to directly — exclude them.
     return (
-        Account.query.filter_by(company_id=current_user.company_id, is_active=True, is_group=False)
+        Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), is_active=True, is_group=False)
         .order_by(Account.code).all()
     )
 
@@ -176,19 +176,19 @@ def expense_invoice_new():
         db.session.add(invoice)
         db.session.flush()
 
-        vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
+        vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
         lines = [gl_service.dr(expense_account_id, amount, memo=f"Expense invoice {invoice.number}")]
         if vat_amount:
             lines.append(gl_service.dr(vat_input.id, vat_amount, memo=f"VAT on {invoice.number}"))
 
         if invoice.supplier_id:
-            supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
+            supplier_ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_SUPPLIER).first()
             lines.append(gl_service.cr(
                 supplier_ctrl.id, invoice.total, partner_type="supplier", partner_id=invoice.supplier_id,
                 memo=f"Expense invoice {invoice.number}",
             ))
         else:
-            accruals = Account.query.filter_by(company_id=current_user.company_id, code="2300").first()
+            accruals = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2300").first()
             lines.append(gl_service.cr(accruals.id, invoice.total, memo=f"Expense invoice {invoice.number}"))
 
         entry = gl_service.post_journal(
@@ -216,11 +216,11 @@ def expense_invoice_pay(invoice_id):
     paid_from_account_id = int(request.form["paid_from_account_id"])
 
     if invoice.supplier_id:
-        supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
+        supplier_ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_SUPPLIER).first()
         payable_account_id = supplier_ctrl.id
         partner_kwargs = {"partner_type": "supplier", "partner_id": invoice.supplier_id}
     else:
-        accruals = Account.query.filter_by(company_id=current_user.company_id, code="2300").first()
+        accruals = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2300").first()
         payable_account_id = accruals.id
         partner_kwargs = {}
 
@@ -297,19 +297,19 @@ def expense_invoice_amend(invoice_id):
     db.session.add(invoice)
     db.session.flush()
 
-    vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
+    vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
     lines = [gl_service.dr(invoice.expense_account_id, invoice.amount, memo=f"Expense invoice {invoice.number}")]
     if invoice.vat_amount:
         lines.append(gl_service.dr(vat_input.id, invoice.vat_amount, memo=f"VAT on {invoice.number}"))
 
     if invoice.supplier_id:
-        supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
+        supplier_ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_SUPPLIER).first()
         lines.append(gl_service.cr(
             supplier_ctrl.id, invoice.total, partner_type="supplier", partner_id=invoice.supplier_id,
             memo=f"Expense invoice {invoice.number}",
         ))
     else:
-        accruals = Account.query.filter_by(company_id=current_user.company_id, code="2300").first()
+        accruals = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2300").first()
         lines.append(gl_service.cr(accruals.id, invoice.total, memo=f"Expense invoice {invoice.number}"))
 
     entry = gl_service.post_journal(
@@ -438,7 +438,7 @@ def amaano_txn_list():
     # partner_balance() returns dr - cr; a depositor is credit-normal (we
     # owe them), so what we actually owe is the negation of that.
     balances = {
-        d.id: -partner_balance(current_user.company_id, "depositor", d.id)
+        d.id: -partner_balance(subsidiary_service.active_subsidiary_id(), "depositor", d.id)
         for d in Depositor.query.filter_by(company_id=current_user.company_id).all()
     }
     return render_template("general/amaano_txn_list.html", rows=rows, balances=balances)
@@ -449,7 +449,7 @@ def amaano_txn_list():
 def amaano_txn_new():
     depositors = Depositor.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Depositor.name).all()
     cash_bank = [a for a in _accounts() if a.control_type in (CONTROL_BANK, CONTROL_CASH)]
-    balances = {d.id: -partner_balance(current_user.company_id, "depositor", d.id) for d in depositors}
+    balances = {d.id: -partner_balance(subsidiary_service.active_subsidiary_id(), "depositor", d.id) for d in depositors}
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_ACCOUNTS)
@@ -466,13 +466,13 @@ def amaano_txn_new():
             return render_template("general/amaano_txn_form.html", depositors=depositors, cash_bank=cash_bank, balances=balances)
 
         depositor = Depositor.query.filter_by(id=depositor_id, company_id=current_user.company_id).first_or_404()
-        ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_DEPOSITOR).first()
+        ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_DEPOSITOR).first()
         if not ctrl:
             flash("No Amaano control account found — check the Chart of Accounts.", "danger")
             return render_template("general/amaano_txn_form.html", depositors=depositors, cash_bank=cash_bank, balances=balances)
 
         if txn_type == AMAANO_WITHDRAWAL:
-            owed = -partner_balance(current_user.company_id, "depositor", depositor_id)
+            owed = -partner_balance(subsidiary_service.active_subsidiary_id(), "depositor", depositor_id)
             if amount > owed:
                 flash(
                     f"{depositor.name} only has {owed:.2f} in Amaano — cannot withdraw {amount:.2f}.",
@@ -546,7 +546,7 @@ def amaano_txn_amend(txn_id):
         flash("This Amaano transaction has already been amended.", "warning")
         return redirect(url_for("general.amaano_txn_list"))
 
-    ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_DEPOSITOR).first()
+    ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_DEPOSITOR).first()
     txn = AmaanoTransaction(
         company_id=current_user.company_id,
         number=next_number(AmaanoTransaction, current_user.company_id, "amaano_txn"),
@@ -659,7 +659,7 @@ def dc_list():
 def dc_new():
     customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
     items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
-    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    locations = StockLocation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).all()
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_SALES, ROLE_WAREHOUSE)

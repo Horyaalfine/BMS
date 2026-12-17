@@ -19,7 +19,7 @@ from app.utils import require_role
 def _bank_cash_accounts():
     return (
         Account.query.filter(
-            Account.company_id == current_user.company_id,
+            Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
             Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
         ).order_by(Account.code).all()
     )
@@ -49,8 +49,9 @@ def _post_capital(control_type, partner_type, partner, amount, paid_into_account
     Accounts "Add Child" flow)."""
     if amount == 0:
         return None
-    ctrl = Account.query.filter_by(company_id=partner.company_id, control_type=control_type).first()
-    paid_into = Account.query.filter_by(id=paid_into_account_id, company_id=partner.company_id).first()
+    active_subsidiary_id = subsidiary_service.active_subsidiary_id()
+    ctrl = Account.query.filter_by(subsidiary_id=active_subsidiary_id, control_type=control_type).first()
+    paid_into = Account.query.filter_by(id=paid_into_account_id, subsidiary_id=active_subsidiary_id).first()
     if not ctrl or not paid_into:
         return None
     return gl_service.post_journal(
@@ -560,7 +561,7 @@ def depositors():
             return render_template(
                 "masters/depositors.html", rows=rows, bank_accounts=bank_accounts,
                 next_code=_next_code(Depositor, current_user.company_id, "DEP"),
-                balances={r.id: partner_balance(current_user.company_id, "depositor", r.id) for r in rows},
+                balances={r.id: partner_balance(subsidiary_service.active_subsidiary_id(), "depositor", r.id) for r in rows},
             )
         d = Depositor(
             company_id=current_user.company_id,
@@ -585,7 +586,7 @@ def depositors():
     return render_template(
         "masters/depositors.html", rows=rows, bank_accounts=bank_accounts,
         next_code=_next_code(Depositor, current_user.company_id, "DEP"),
-        balances={r.id: partner_balance(current_user.company_id, "depositor", r.id) for r in rows},
+        balances={r.id: partner_balance(subsidiary_service.active_subsidiary_id(), "depositor", r.id) for r in rows},
     )
 
 
@@ -605,7 +606,7 @@ def shareholders():
             return render_template(
                 "masters/shareholders.html", rows=rows, bank_accounts=bank_accounts,
                 next_code=_next_code(Shareholder, current_user.company_id, "SH"),
-                balances={r.id: partner_balance(current_user.company_id, "shareholder", r.id) for r in rows},
+                balances={r.id: partner_balance(subsidiary_service.active_subsidiary_id(), "shareholder", r.id) for r in rows},
             )
         sh = Shareholder(
             company_id=current_user.company_id,
@@ -632,7 +633,7 @@ def shareholders():
     return render_template(
         "masters/shareholders.html", rows=rows, bank_accounts=bank_accounts,
         next_code=_next_code(Shareholder, current_user.company_id, "SH"),
-        balances={r.id: partner_balance(current_user.company_id, "shareholder", r.id) for r in rows},
+        balances={r.id: partner_balance(subsidiary_service.active_subsidiary_id(), "shareholder", r.id) for r in rows},
     )
 
 

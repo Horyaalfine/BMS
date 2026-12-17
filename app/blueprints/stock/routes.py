@@ -16,7 +16,7 @@ from app.models.stock_extra import (
 from app.models.sales import POSTED, CANCELLED
 from app.models.gl import JournalEntry
 from app.models.tenant import ROLE_ADMIN, ROLE_WAREHOUSE
-from app.services import gl_service, stock_service
+from app.services import gl_service, stock_service, subsidiary_service
 from app.services.numbering import next_number
 from app.utils import require_role
 
@@ -28,7 +28,7 @@ bp = Blueprint("stock", __name__)
 def on_hand():
     rows = stock_service.stock_on_hand(current_user.company_id)
     items = {i.id: i for i in Item.query.filter_by(company_id=current_user.company_id).all()}
-    locations = {l.id: l for l in StockLocation.query.filter_by(company_id=current_user.company_id).all()}
+    locations = {l.id: l for l in StockLocation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).all()}
     data = [
         {
             "item": items.get(iid),
@@ -54,7 +54,7 @@ def transfer_list():
 @login_required
 def transfer_new():
     items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
-    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    locations = StockLocation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).all()
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
@@ -270,8 +270,11 @@ def _apply_lcv_allocations_and_gl(voucher, invoice, charge_rows, distribute_basi
             additional_unit_cost=additional_unit_cost, new_landed_unit_cost=new_landed_unit_cost,
         ))
 
-    stock_acct = Account.query.filter_by(company_id=voucher.company_id, control_type=CONTROL_STOCK).first()
-    supplier_ctrl = Account.query.filter_by(company_id=voucher.company_id, control_type=CONTROL_SUPPLIER).first()
+    # The invoice's own location pins this to a real subsidiary -- the
+    # voucher itself has no subsidiary_id of its own yet.
+    lcv_subsidiary_id = invoice.location.subsidiary_id
+    stock_acct = Account.query.filter_by(subsidiary_id=lcv_subsidiary_id, control_type=CONTROL_STOCK).first()
+    supplier_ctrl = Account.query.filter_by(subsidiary_id=lcv_subsidiary_id, control_type=CONTROL_SUPPLIER).first()
     gl_lines = [gl_service.dr(stock_acct.id, total_charges, memo=f"Landed cost {voucher.number}")]
     for c in charge_rows:
         gl_lines.append(gl_service.cr(
@@ -402,7 +405,7 @@ def recon_list():
 @login_required
 def recon_new():
     items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
-    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    locations = StockLocation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).all()
     selected_location_id = request.args.get("location_id", type=int)
     current_qty = {}
     if selected_location_id:
@@ -457,8 +460,8 @@ def recon_new():
             flash("No differences entered — nothing to reconcile.", "warning")
             return redirect(url_for("stock.recon_new"))
 
-        variance_acct = Account.query.filter_by(company_id=current_user.company_id, code="5950").first()
-        stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
+        variance_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5950").first()
+        stock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_STOCK).first()
         lines = []
         if net_variance_value > 0:
             # counted more than system: stock value went up, offset to the variance account as a credit (reduces expense)
@@ -554,8 +557,8 @@ def recon_amend(recon_id):
         )
         net_variance_value += l.variance_value
 
-    variance_acct = Account.query.filter_by(company_id=current_user.company_id, code="5950").first()
-    stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
+    variance_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5950").first()
+    stock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_STOCK).first()
     lines = []
     if net_variance_value > 0:
         lines.append(gl_service.dr(stock_acct.id, net_variance_value, memo=f"Stock reconciliation {recon.number}"))

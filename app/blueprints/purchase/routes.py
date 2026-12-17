@@ -17,7 +17,7 @@ from app.models.purchase import (
 from app.models.returns import PurchaseReturn, PurchaseReturnLine
 from app.models.pipeline import PurchaseOrder, PurchaseOrderLine, OPEN, CONVERTED
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_WAREHOUSE
-from app.services import gl_service, stock_service
+from app.services import gl_service, stock_service, subsidiary_service
 from app.services.numbering import next_number
 from app.utils import require_role, render_printable, age_label
 
@@ -101,7 +101,12 @@ def _post_supplier_payment(company_id, supplier_id, paid_from_account_id, amount
     db.session.add(payment)
     db.session.flush()
 
-    supplier_ctrl = Account.query.filter_by(company_id=company_id, control_type=CONTROL_SUPPLIER).first()
+    # Always called from within a request (the standalone Payment form or
+    # the Purchase Invoice form's "Cash Paid" option), so the active
+    # subsidiary is the right one regardless of the company_id param.
+    supplier_ctrl = Account.query.filter_by(
+        subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_SUPPLIER
+    ).first()
     lines = [
         gl_service.dr(supplier_ctrl.id, amount, partner_type="supplier", partner_id=supplier_id, memo=f"Payment {payment.number}"),
         gl_service.cr(paid_from_account_id, amount, memo=f"Payment {payment.number}"),
@@ -194,15 +199,15 @@ def invoice_list():
 def invoice_new():
     suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
     items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
-    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    locations = StockLocation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).all()
     # Outstanding balance per supplier — owed is -partner_balance (dr - cr;
     # a supplier is credit-normal, so what we owe them is the negation).
     supplier_balances = {
-        s.id: -gl_service.partner_balance(current_user.company_id, "supplier", s.id) for s in suppliers
+        s.id: -gl_service.partner_balance(subsidiary_service.active_subsidiary_id(), "supplier", s.id) for s in suppliers
     }
 
     cash_bank = Account.query.filter(
-        Account.company_id == current_user.company_id,
+        Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
         Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
     ).all()
 
@@ -295,10 +300,10 @@ def invoice_new():
         invoice.total = total
         invoice.status = POSTED
 
-        supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
-        stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
-        nonstock_acct = Account.query.filter_by(company_id=current_user.company_id, code="5050").first()
-        vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
+        supplier_ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_SUPPLIER).first()
+        stock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_STOCK).first()
+        nonstock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5050").first()
+        vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
 
         stock_value, nonstock_value = _split_stock_vs_nonstock_value(line_data, fx_rate)
         base_vat = vat_total * fx_rate
@@ -354,13 +359,13 @@ def invoice_edit(invoice_id):
 
     suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
     items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
-    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    locations = StockLocation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).all()
     supplier_balances = {
-        s.id: -gl_service.partner_balance(current_user.company_id, "supplier", s.id) for s in suppliers
+        s.id: -gl_service.partner_balance(subsidiary_service.active_subsidiary_id(), "supplier", s.id) for s in suppliers
     }
 
     cash_bank = Account.query.filter(
-        Account.company_id == current_user.company_id,
+        Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
         Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
     ).all()
 
@@ -446,10 +451,10 @@ def invoice_edit(invoice_id):
         invoice.total = total
         invoice.status = POSTED
 
-        supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
-        stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
-        nonstock_acct = Account.query.filter_by(company_id=current_user.company_id, code="5050").first()
-        vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
+        supplier_ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_SUPPLIER).first()
+        stock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_STOCK).first()
+        nonstock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5050").first()
+        vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
 
         stock_value, nonstock_value = _split_stock_vs_nonstock_value(line_data, fx_rate)
         base_vat = vat_total * fx_rate
@@ -576,10 +581,10 @@ def invoice_amend(invoice_id):
     new_invoice.total = total
     new_invoice.status = POSTED
 
-    supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
-    stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
-    nonstock_acct = Account.query.filter_by(company_id=current_user.company_id, code="5050").first()
-    vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
+    supplier_ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_SUPPLIER).first()
+    stock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_STOCK).first()
+    nonstock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5050").first()
+    vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
 
     stock_value, nonstock_value = _split_stock_vs_nonstock_value(line_data, new_invoice.fx_rate)
     base_vat = vat_total * new_invoice.fx_rate
@@ -620,7 +625,7 @@ def payment_list():
 def payment_new():
     suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
     cash_bank = Account.query.filter(
-        Account.company_id == current_user.company_id,
+        Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
         Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
     ).all()
 
@@ -725,7 +730,7 @@ def return_list():
 def return_new():
     suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
     items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
-    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    locations = StockLocation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).all()
     invoices = (
         PurchaseInvoice.query.filter_by(company_id=current_user.company_id, status=POSTED)
         .order_by(PurchaseInvoice.id.desc()).limit(200).all()
@@ -793,10 +798,10 @@ def return_new():
         debit_note.total = total
         debit_note.status = POSTED
 
-        supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
-        stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
-        nonstock_acct = Account.query.filter_by(company_id=current_user.company_id, code="5050").first()
-        vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
+        supplier_ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_SUPPLIER).first()
+        stock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_STOCK).first()
+        nonstock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5050").first()
+        vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
 
         lines = [
             gl_service.dr(supplier_ctrl.id, total, partner_type="supplier", partner_id=supplier_id, memo=f"Purchase return {debit_note.number}"),
@@ -902,10 +907,10 @@ def return_amend(return_id):
     new_return.total = total
     new_return.status = POSTED
 
-    supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
-    stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
-    nonstock_acct = Account.query.filter_by(company_id=current_user.company_id, code="5050").first()
-    vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
+    supplier_ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_SUPPLIER).first()
+    stock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_STOCK).first()
+    nonstock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5050").first()
+    vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
 
     lines = [gl_service.dr(supplier_ctrl.id, total, partner_type="supplier", partner_id=new_return.supplier_id, memo=f"Purchase return {new_return.number} (amendment of {original.number})")]
     if stock_subtotal:
@@ -994,7 +999,7 @@ def order_new():
 @login_required
 def order_view(order_id):
     po = PurchaseOrder.query.filter_by(id=order_id, company_id=current_user.company_id).first_or_404()
-    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    locations = StockLocation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).all()
     return render_template("purchase/order_view.html", po=po, locations=locations)
 
 
@@ -1063,10 +1068,10 @@ def order_to_invoice(order_id):
     invoice.total = total
     invoice.status = POSTED
 
-    supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
-    stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
-    nonstock_acct = Account.query.filter_by(company_id=current_user.company_id, code="5050").first()
-    vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
+    supplier_ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_SUPPLIER).first()
+    stock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_STOCK).first()
+    nonstock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5050").first()
+    vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
 
     stock_value, nonstock_value = _split_stock_vs_nonstock_value(line_data, invoice.fx_rate)
 

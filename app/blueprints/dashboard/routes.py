@@ -10,6 +10,7 @@ from app.models.coa import (
 from app.models.sales import SalesInvoice
 from app.models.purchase import PurchaseInvoice
 from app.services.gl_service import account_balance
+from app.services import subsidiary_service
 from app.utils import currency_symbol
 
 bp = Blueprint("dashboard", __name__)
@@ -26,14 +27,17 @@ def index():
     # to ever reach the dashboard if they'd clicked "Skip for now".
     setup_incomplete = not company.is_setup_complete
 
+    # Dashboard shows the active subsidiary's own books, consistent with
+    # Chart of Accounts / Stock Locations -- not a tenant-wide total.
+    active_subsidiary_id = subsidiary_service.active_subsidiary_id()
     bank_cash = Account.query.filter(
-        Account.company_id == company.id, Account.control_type.in_([CONTROL_BANK, CONTROL_CASH])
+        Account.subsidiary_id == active_subsidiary_id, Account.control_type.in_([CONTROL_BANK, CONTROL_CASH])
     ).all()
     cash_total = sum((account_balance(a.id) for a in bank_cash), Decimal("0"))
 
-    customer_ctrl = Account.query.filter_by(company_id=company.id, control_type=CONTROL_CUSTOMER).first()
-    supplier_ctrl = Account.query.filter_by(company_id=company.id, control_type=CONTROL_SUPPLIER).first()
-    stock_ctrl = Account.query.filter_by(company_id=company.id, control_type=CONTROL_STOCK).first()
+    customer_ctrl = Account.query.filter_by(subsidiary_id=active_subsidiary_id, control_type=CONTROL_CUSTOMER).first()
+    supplier_ctrl = Account.query.filter_by(subsidiary_id=active_subsidiary_id, control_type=CONTROL_SUPPLIER).first()
+    stock_ctrl = Account.query.filter_by(subsidiary_id=active_subsidiary_id, control_type=CONTROL_STOCK).first()
     receivables = account_balance(customer_ctrl.id) if customer_ctrl else Decimal("0")
     payables = account_balance(supplier_ctrl.id) if supplier_ctrl else Decimal("0")
     stock_value = account_balance(stock_ctrl.id) if stock_ctrl else Decimal("0")

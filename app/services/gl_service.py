@@ -113,14 +113,23 @@ def account_balance(account_id, as_of_date=None):
     return total_cr - total_dr
 
 
-def partner_balance(company_id, partner_type, partner_id, as_of_date=None):
+def partner_balance(subsidiary_id, partner_type, partner_id, as_of_date=None):
     """Net balance for a customer/supplier/depositor across all control
-    accounts. Positive = debit balance (e.g. customer owes us); negative =
-    credit balance (e.g. we owe supplier/depositor)."""
+    accounts *of one subsidiary's own books* -- Customer/Supplier/etc
+    master records are shared across a tenant's subsidiaries, but each
+    subsidiary keeps its own balance for the same partner, the same way
+    the reference ERP scopes a shared Customer's Accounts Receivable by
+    Company. Positive = debit balance (e.g. customer owes us); negative =
+    credit balance (e.g. we owe supplier/depositor).
+
+    Scoped via the account's own subsidiary_id (every control account
+    belongs to exactly one subsidiary) rather than requiring every
+    JournalEntry to carry its own subsidiary_id -- so this is correct
+    today even though transaction headers don't have that column yet."""
     query = (
-        JournalLine.query.join(JournalEntry)
+        JournalLine.query.join(JournalEntry).join(Account, JournalLine.account_id == Account.id)
         .filter(
-            JournalEntry.company_id == company_id,
+            Account.subsidiary_id == subsidiary_id,
             JournalLine.partner_type == partner_type,
             JournalLine.partner_id == partner_id,
         )

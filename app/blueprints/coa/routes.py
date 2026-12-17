@@ -55,7 +55,7 @@ def _build_node(acct, balances):
         node["add_partner_endpoint"] = add_endpoint
         rows = model.query.filter_by(company_id=acct.company_id).order_by(model.code).all()
         for r in rows:
-            bal = partner_balance(acct.company_id, ptype, r.id)
+            bal = partner_balance(acct.subsidiary_id, ptype, r.id)
             # A customer paid in full at checkout (a cash sale) never gets a
             # line posted against this control account at all — only an
             # on-credit sale does — so partner_balance() is 0 for them, same

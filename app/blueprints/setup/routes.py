@@ -24,11 +24,11 @@ def _dec(value, default="0"):
         return Decimal(default)
 
 
-def _next_account_code(company_id, start):
+def _next_account_code(subsidiary_id, start):
     """Find the next free account code at/after `start` (e.g. for a new
     bank account created inline in the startup wizard)."""
     n = int(start)
-    while Account.query.filter_by(company_id=company_id, code=str(n)).first():
+    while Account.query.filter_by(subsidiary_id=subsidiary_id, code=str(n)).first():
         n += 1
     return str(n)
 
@@ -47,15 +47,20 @@ def _next_master_code(model, company_id, prefix, width=4):
 @roles_required(ROLE_ADMIN)
 def startup():
     company = current_user.company
+    # The startup wizard runs right after registration, when a tenant has
+    # only its one root subsidiary -- this is the one place in the app
+    # that's always true, so resolving it directly (rather than via
+    # whatever happens to be the session's active subsidiary) is correct.
+    root_sub = subsidiary_service.root_subsidiary(company.id)
 
     plain_accounts = (
-        Account.query.filter_by(company_id=company.id, control_type=None, is_active=True)
+        Account.query.filter_by(subsidiary_id=root_sub.id, control_type=None, is_active=True)
         .order_by(Account.code)
         .all()
     )
     bank_cash_accounts = (
         Account.query.filter(
-            Account.company_id == company.id,
+            Account.subsidiary_id == root_sub.id,
             Account.control_type.in_(["bank", "cash"]),
         )
         .order_by(Account.code)
@@ -66,10 +71,10 @@ def startup():
     depositors = Depositor.query.filter_by(company_id=company.id).order_by(Depositor.code).all()
     shareholders = Shareholder.query.filter_by(company_id=company.id).order_by(Shareholder.code).all()
     items = Item.query.filter_by(company_id=company.id).order_by(Item.code).all()
-    locations = StockLocation.query.filter_by(company_id=company.id).order_by(StockLocation.name).all()
+    locations = StockLocation.query.filter_by(subsidiary_id=root_sub.id).order_by(StockLocation.name).all()
 
-    opening_equity = Account.query.filter_by(company_id=company.id, code="3050").first()
-    stock_account = Account.query.filter_by(company_id=company.id, control_type=CONTROL_STOCK).first()
+    opening_equity = Account.query.filter_by(subsidiary_id=root_sub.id, code="3050").first()
+    stock_account = Account.query.filter_by(subsidiary_id=root_sub.id, control_type=CONTROL_STOCK).first()
 
     if request.method == "POST":
         lines = []
@@ -85,10 +90,7 @@ def startup():
             if not name:
                 continue
             amount = _dec(amount)
-            code = _next_account_code(company.id, "1011")
-            # At this point in onboarding the company has only its one
-            # root subsidiary, so this is unambiguous.
-            root_sub = subsidiary_service.root_subsidiary(company.id)
+            code = _next_account_code(root_sub.id, "1011")
             acct = Account(company_id=company.id, subsidiary_id=root_sub.id, code=code, name=name, type=ASSET, control_type=CONTROL_BANK)
             db.session.add(acct)
             db.session.flush()
@@ -101,7 +103,7 @@ def startup():
                     total_dr += amount
 
         # 0b. NEW shareholders created inline ------------------------------------
-        shareholder_ctrl = Account.query.filter_by(company_id=company.id, control_type=CONTROL_SHAREHOLDER).first()
+        shareholder_ctrl = Account.query.filter_by(subsidiary_id=root_sub.id, control_type=CONTROL_SHAREHOLDER).first()
         new_sh_names = request.form.getlist("new_shareholder_name")
         new_sh_shares = request.form.getlist("new_shareholder_shares")
         new_sh_amounts = request.form.getlist("new_shareholder_amount")
@@ -128,7 +130,7 @@ def startup():
                 total_cr += amount
 
         # 0c. NEW customers created inline ---------------------------------------
-        customer_ctrl_new = Account.query.filter_by(company_id=company.id, control_type=CONTROL_CUSTOMER).first()
+        customer_ctrl_new = Account.query.filter_by(subsidiary_id=root_sub.id, control_type=CONTROL_CUSTOMER).first()
         new_cust_names = request.form.getlist("new_customer_name")
         new_cust_phones = request.form.getlist("new_customer_phone")
         new_cust_amounts = request.form.getlist("new_customer_amount")
@@ -155,7 +157,7 @@ def startup():
                 total_dr += amount
 
         # 0d. NEW suppliers created inline ---------------------------------------
-        supplier_ctrl_new = Account.query.filter_by(company_id=company.id, control_type=CONTROL_SUPPLIER).first()
+        supplier_ctrl_new = Account.query.filter_by(subsidiary_id=root_sub.id, control_type=CONTROL_SUPPLIER).first()
         new_sup_names = request.form.getlist("new_supplier_name")
         new_sup_phones = request.form.getlist("new_supplier_phone")
         new_sup_amounts = request.form.getlist("new_supplier_amount")
@@ -236,7 +238,7 @@ def startup():
                 total_cr += amount
 
         # 2. Customers (debit = they owe us) -> control account
-        customer_ctrl = Account.query.filter_by(company_id=company.id, control_type=CONTROL_CUSTOMER).first()
+        customer_ctrl = Account.query.filter_by(subsidiary_id=root_sub.id, control_type=CONTROL_CUSTOMER).first()
         for cust in customers:
             amount = _dec(request.form.get(f"cust_{cust.id}"))
             if amount == 0:
@@ -247,7 +249,7 @@ def startup():
             cust.opening_balance_side = "dr"
 
         # 3. Suppliers (credit = we owe them)
-        supplier_ctrl = Account.query.filter_by(company_id=company.id, control_type=CONTROL_SUPPLIER).first()
+        supplier_ctrl = Account.query.filter_by(subsidiary_id=root_sub.id, control_type=CONTROL_SUPPLIER).first()
         for sup in suppliers:
             amount = _dec(request.form.get(f"sup_{sup.id}"))
             if amount == 0:
@@ -258,7 +260,7 @@ def startup():
             sup.opening_balance_side = "cr"
 
         # 4. Depositors (credit = we owe them)
-        depositor_ctrl = Account.query.filter_by(company_id=company.id, control_type=CONTROL_DEPOSITOR).first()
+        depositor_ctrl = Account.query.filter_by(subsidiary_id=root_sub.id, control_type=CONTROL_DEPOSITOR).first()
         for dep in depositors:
             amount = _dec(request.form.get(f"dep_{dep.id}"))
             if amount == 0:

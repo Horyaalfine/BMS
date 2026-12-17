@@ -10,7 +10,7 @@ from app.models.masters import Customer, Item, StockLocation
 from app.models.sales import SalesInvoice, SalesInvoiceLine, POSTED
 from app.models.pipeline import Quotation, QuotationLine, SalesOrder, SalesOrderLine, OPEN, CONVERTED, CANCELLED
 from app.models.tenant import ROLE_ADMIN, ROLE_SALES
-from app.services import gl_service, stock_service
+from app.services import gl_service, stock_service, subsidiary_service
 from app.services.numbering import next_number
 from app.utils import require_role, roles_required
 
@@ -202,9 +202,9 @@ def order_new():
 @login_required
 def order_view(order_id):
     order = SalesOrder.query.filter_by(id=order_id, company_id=current_user.company_id).first_or_404()
-    locations = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    locations = StockLocation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).all()
     cash_bank = Account.query.filter(
-        Account.company_id == current_user.company_id,
+        Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
         Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
     ).all()
     return render_template("pipeline/order_view.html", order=order, locations=locations, cash_bank=cash_bank)
@@ -265,11 +265,11 @@ def order_to_invoice(order_id):
     invoice.total = total
     invoice.status = POSTED
 
-    customer_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_CUSTOMER).first()
-    sales_acct = Account.query.filter_by(company_id=current_user.company_id, code="4000").first()
-    vat_output = Account.query.filter_by(company_id=current_user.company_id, code="2200").first()
-    cogs_acct = Account.query.filter_by(company_id=current_user.company_id, code="5000").first()
-    stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
+    customer_ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_CUSTOMER).first()
+    sales_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="4000").first()
+    vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
+    cogs_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5000").first()
+    stock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_STOCK).first()
 
     lines = []
     if is_credit:
