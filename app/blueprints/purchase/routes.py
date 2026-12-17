@@ -8,7 +8,7 @@ from flask_login import login_required, current_user
 
 from app.extensions import db
 from app.models.coa import Account, CONTROL_SUPPLIER, CONTROL_STOCK, CONTROL_BANK, CONTROL_CASH
-from app.models.gl import JournalEntry
+from app.models.gl import JournalEntry, DR
 from app.models.masters import Supplier, Item, StockLocation
 from app.models.purchase import (
     PurchaseInvoice, PurchaseInvoiceLine, Payment, POSTED, DRAFT, CANCELLED,
@@ -16,8 +16,9 @@ from app.models.purchase import (
 )
 from app.models.returns import PurchaseReturn, PurchaseReturnLine
 from app.models.pipeline import PurchaseOrder, PurchaseOrderLine, OPEN, CONVERTED
+from app.models.tax import PURCHASE as TAX_PURCHASE
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_WAREHOUSE
-from app.services import gl_service, stock_service, subsidiary_service
+from app.services import gl_service, stock_service, subsidiary_service, tax_service
 from app.services.numbering import next_number
 from app.utils import require_role, render_printable, age_label
 
@@ -211,6 +212,7 @@ def invoice_new():
         Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
         Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
     ).all()
+    tax_templates = tax_service.active_templates(current_user.company_id, TAX_PURCHASE)
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
@@ -224,6 +226,7 @@ def invoice_new():
         payment_terms_days = int(request.form.get("payment_terms_days") or 0)
         cash_paid = request.form.get("cash_paid") == "on"
         paid_from_account_id = request.form.get("paid_from_account_id") or None
+        header_tax_template = tax_service.get_template(request.form.get("header_tax_template_id"), current_user.company_id)
         # Transport/Freight and Other charges are no longer entered on the
         # Purchase Invoice itself — they're added afterwards via the
         # Landed Cost Voucher, which apportions them across stock and
@@ -234,7 +237,14 @@ def invoice_new():
         item_ids = request.form.getlist("item_id")
         qtys = request.form.getlist("qty")
         costs = request.form.getlist("unit_cost")
-        vats = request.form.getlist("vat_rate")
+        # tax_template_id is what the (new) form posts per line; vat_rate is
+        # the old free-typed percentage, kept as a per-line fallback for any
+        # caller that still posts it (and used whenever a line's own
+        # tax_template_id is blank/unselected, e.g. "— none —") -- posted,
+        # exactly as before, to the hardcoded VAT Input account rather than
+        # a resolved per-template one, since there's no template to resolve.
+        vats = request.form.getlist("vat_rate") or ([""] * len(item_ids))
+        line_tax_template_ids = request.form.getlist("tax_template_id") or ([""] * len(item_ids))
 
         if not item_ids:
             flash("Add at least one line item.", "danger")
@@ -258,6 +268,7 @@ def invoice_new():
             payment_terms_days=payment_terms_days,
             transport_amount=transport_amount,
             other_charges=other_charges,
+            tax_template_id=header_tax_template.id if header_tax_template else None,
             narration=request.form.get("narration"),
             created_by=current_user.id,
         )
@@ -267,15 +278,29 @@ def invoice_new():
         line_data = []
         subtotal = Decimal("0")
         vat_total = Decimal("0")
-        for iid, qty, cost, vat in zip(item_ids, qtys, costs, vats):
+        tax_breakdown = []
+        legacy_vat_total = Decimal("0")
+        for iid, qty, cost, vat, tpl_id in zip(item_ids, qtys, costs, vats, line_tax_template_ids):
             qty = Decimal(qty)
             cost = Decimal(cost)
-            vat_rate = Decimal(vat or 0)
             amount = qty * cost
-            vat_amt = amount * vat_rate / 100
+            line_tpl = tax_service.get_template(tpl_id, current_user.company_id)
+            if line_tpl:
+                vat_amt = tax_service.tax_amount_for_line(line_tpl, amount)
+                # Document-currency breakdown now; converted to base currency
+                # (like every other GL amount below) just before posting.
+                tax_breakdown.extend(tax_service.component_breakdown_for_line(line_tpl, amount))
+                vat_rate = line_tpl.total_rate
+            else:
+                vat_rate = Decimal(vat or 0)
+                vat_amt = amount * vat_rate / 100
+                legacy_vat_total += vat_amt
             subtotal += amount
             vat_total += vat_amt
-            line_data.append({"item_id": int(iid), "qty": qty, "cost": cost, "vat_rate": vat_rate, "amount": amount})
+            line_data.append({
+                "item_id": int(iid), "qty": qty, "cost": cost, "vat_rate": vat_rate, "amount": amount,
+                "tax_template_id": line_tpl.id if line_tpl else None,
+            })
 
         extra_landed = transport_amount + other_charges
         for ld in line_data:
@@ -284,6 +309,7 @@ def invoice_new():
             ld["landed_unit_cost"] = landed_unit_cost
             db.session.add(PurchaseInvoiceLine(
                 invoice_id=invoice.id, item_id=ld["item_id"], qty=ld["qty"], unit_cost=ld["cost"],
+                tax_template_id=ld["tax_template_id"],
                 vat_rate=ld["vat_rate"], amount=ld["amount"], landed_unit_cost=landed_unit_cost,
             ))
             # base-currency landed cost per unit, for stock valuation
@@ -305,18 +331,20 @@ def invoice_new():
         supplier_ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_SUPPLIER).first()
         stock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_STOCK).first()
         nonstock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5050").first()
-        vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
 
         stock_value, nonstock_value = _split_stock_vs_nonstock_value(line_data, fx_rate)
-        base_vat = vat_total * fx_rate
+        base_tax_breakdown = [(component, amount * fx_rate) for component, amount in tax_breakdown]
+        base_legacy_vat = legacy_vat_total * fx_rate
 
         lines = []
         if stock_value:
             lines.append(gl_service.dr(stock_acct.id, stock_value, memo=f"Goods received {invoice.number}"))
         if nonstock_value:
             lines.append(gl_service.dr(nonstock_acct.id, nonstock_value, memo=f"Non-stock purchase {invoice.number}"))
-        if base_vat:
-            lines.append(gl_service.dr(vat_input.id, base_vat, memo=f"VAT on {invoice.number}"))
+        lines.extend(tax_service.gl_lines_for_tax(base_tax_breakdown, subsidiary_service.active_subsidiary_id(), DR, memo=f"VAT on {invoice.number}"))
+        if base_legacy_vat:
+            legacy_vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
+            lines.append(gl_service.dr(legacy_vat_input.id, base_legacy_vat, memo=f"VAT on {invoice.number} (no tax template)"))
         lines.append(gl_service.cr(
             supplier_ctrl.id, total, currency_code=currency_code, fx_rate=fx_rate,
             partner_type="supplier", partner_id=supplier_id, memo=f"Purchase invoice {invoice.number}",
@@ -339,7 +367,7 @@ def invoice_new():
 
     return render_template(
         "purchase/invoice_form.html", suppliers=suppliers, items=items, locations=locations,
-        supplier_balances=supplier_balances, cash_bank=cash_bank,
+        supplier_balances=supplier_balances, cash_bank=cash_bank, tax_templates=tax_templates,
     )
 
 
@@ -370,6 +398,7 @@ def invoice_edit(invoice_id):
         Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
         Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
     ).all()
+    tax_templates = tax_service.active_templates(current_user.company_id, TAX_PURCHASE)
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
@@ -381,6 +410,7 @@ def invoice_edit(invoice_id):
         if purchase_type not in (PURCHASE_TYPE_LOCAL, PURCHASE_TYPE_IMPORT):
             purchase_type = PURCHASE_TYPE_LOCAL
         payment_terms_days = int(request.form.get("payment_terms_days") or 0)
+        header_tax_template = tax_service.get_template(request.form.get("header_tax_template_id"), current_user.company_id)
         # Transport/Freight and Other charges are no longer edited here —
         # preserve whatever the invoice already carries (0 for anything
         # created after this change; a pre-existing value for an older
@@ -392,7 +422,8 @@ def invoice_edit(invoice_id):
         item_ids = request.form.getlist("item_id")
         qtys = request.form.getlist("qty")
         costs = request.form.getlist("unit_cost")
-        vats = request.form.getlist("vat_rate")
+        vats = request.form.getlist("vat_rate") or ([""] * len(item_ids))
+        line_tax_template_ids = request.form.getlist("tax_template_id") or ([""] * len(item_ids))
 
         if not item_ids:
             flash("Add at least one line item.", "danger")
@@ -415,20 +446,33 @@ def invoice_edit(invoice_id):
         invoice.payment_terms_days = payment_terms_days
         invoice.transport_amount = transport_amount
         invoice.other_charges = other_charges
+        invoice.tax_template_id = header_tax_template.id if header_tax_template else None
         invoice.narration = request.form.get("narration")
 
         line_data = []
         subtotal = Decimal("0")
         vat_total = Decimal("0")
-        for iid, qty, cost, vat in zip(item_ids, qtys, costs, vats):
+        tax_breakdown = []
+        legacy_vat_total = Decimal("0")
+        for iid, qty, cost, vat, tpl_id in zip(item_ids, qtys, costs, vats, line_tax_template_ids):
             qty = Decimal(qty)
             cost = Decimal(cost)
-            vat_rate = Decimal(vat or 0)
             amount = qty * cost
-            vat_amt = amount * vat_rate / 100
+            line_tpl = tax_service.get_template(tpl_id, current_user.company_id)
+            if line_tpl:
+                vat_amt = tax_service.tax_amount_for_line(line_tpl, amount)
+                tax_breakdown.extend(tax_service.component_breakdown_for_line(line_tpl, amount))
+                vat_rate = line_tpl.total_rate
+            else:
+                vat_rate = Decimal(vat or 0)
+                vat_amt = amount * vat_rate / 100
+                legacy_vat_total += vat_amt
             subtotal += amount
             vat_total += vat_amt
-            line_data.append({"item_id": int(iid), "qty": qty, "cost": cost, "vat_rate": vat_rate, "amount": amount})
+            line_data.append({
+                "item_id": int(iid), "qty": qty, "cost": cost, "vat_rate": vat_rate, "amount": amount,
+                "tax_template_id": line_tpl.id if line_tpl else None,
+            })
 
         extra_landed = transport_amount + other_charges
         for ld in line_data:
@@ -437,6 +481,7 @@ def invoice_edit(invoice_id):
             ld["landed_unit_cost"] = landed_unit_cost
             db.session.add(PurchaseInvoiceLine(
                 invoice_id=invoice.id, item_id=ld["item_id"], qty=ld["qty"], unit_cost=ld["cost"],
+                tax_template_id=ld["tax_template_id"],
                 vat_rate=ld["vat_rate"], amount=ld["amount"], landed_unit_cost=landed_unit_cost,
             ))
             base_landed_cost = landed_unit_cost * fx_rate
@@ -456,18 +501,20 @@ def invoice_edit(invoice_id):
         supplier_ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_SUPPLIER).first()
         stock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_STOCK).first()
         nonstock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5050").first()
-        vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
 
         stock_value, nonstock_value = _split_stock_vs_nonstock_value(line_data, fx_rate)
-        base_vat = vat_total * fx_rate
+        base_tax_breakdown = [(component, amount * fx_rate) for component, amount in tax_breakdown]
+        base_legacy_vat = legacy_vat_total * fx_rate
 
         lines = []
         if stock_value:
             lines.append(gl_service.dr(stock_acct.id, stock_value, memo=f"Goods received {invoice.number} (edited)"))
         if nonstock_value:
             lines.append(gl_service.dr(nonstock_acct.id, nonstock_value, memo=f"Non-stock purchase {invoice.number} (edited)"))
-        if base_vat:
-            lines.append(gl_service.dr(vat_input.id, base_vat, memo=f"VAT on {invoice.number} (edited)"))
+        lines.extend(tax_service.gl_lines_for_tax(base_tax_breakdown, subsidiary_service.active_subsidiary_id(), DR, memo=f"VAT on {invoice.number} (edited)"))
+        if base_legacy_vat:
+            legacy_vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
+            lines.append(gl_service.dr(legacy_vat_input.id, base_legacy_vat, memo=f"VAT on {invoice.number} (edited, no tax template)"))
         lines.append(gl_service.cr(
             supplier_ctrl.id, total, currency_code=currency_code, fx_rate=fx_rate,
             partner_type="supplier", partner_id=supplier_id, memo=f"Purchase invoice {invoice.number} (edited)",
@@ -484,7 +531,7 @@ def invoice_edit(invoice_id):
 
     return render_template(
         "purchase/invoice_form.html", suppliers=suppliers, items=items, locations=locations, invoice=invoice,
-        supplier_balances=supplier_balances, cash_bank=cash_bank,
+        supplier_balances=supplier_balances, cash_bank=cash_bank, tax_templates=tax_templates,
     )
 
 
@@ -550,6 +597,7 @@ def invoice_amend(invoice_id):
         payment_terms_days=original.payment_terms_days,
         transport_amount=original.transport_amount,
         other_charges=original.other_charges,
+        tax_template_id=original.tax_template_id,
         narration=f"Amendment of {original.number}" + (f" — {original.narration}" if original.narration else ""),
         amended_from_id=original.id,
         created_by=current_user.id,
@@ -560,15 +608,33 @@ def invoice_amend(invoice_id):
     line_data = []
     subtotal = Decimal("0")
     vat_total = Decimal("0")
+    tax_breakdown = []
+    legacy_vat_total = Decimal("0")  # lines predating Tax Templates (no tax_template_id) -- see below
     for line in original.lines:
         line_data.append({
             "item_id": line.item_id, "qty": line.qty, "cost": line.unit_cost,
             "vat_rate": line.vat_rate, "amount": line.amount, "landed_unit_cost": line.landed_unit_cost,
         })
         subtotal += line.amount
-        vat_total += line.amount * (line.vat_rate or 0) / 100
+        if line.tax_template_id:
+            # Replay via the template engine -- same template the line was
+            # originally posted with, even if the company's default has
+            # since changed.
+            line_tpl = tax_service.get_template(line.tax_template_id, current_user.company_id)
+            vat_amt = tax_service.tax_amount_for_line(line_tpl, line.amount)
+            tax_breakdown.extend(tax_service.component_breakdown_for_line(line_tpl, line.amount))
+        else:
+            # Pre-dates the Tax Template feature (or was posted with no
+            # template selected) -- replay the same flat vat_rate math it
+            # was originally posted with. No retroactive guess at which
+            # template it "should" have had.
+            legacy_amt = line.amount * (line.vat_rate or 0) / 100
+            legacy_vat_total += legacy_amt
+            vat_amt = legacy_amt
+        vat_total += vat_amt
         db.session.add(PurchaseInvoiceLine(
             invoice_id=new_invoice.id, item_id=line.item_id, qty=line.qty, unit_cost=line.unit_cost,
+            tax_template_id=line.tax_template_id,
             vat_rate=line.vat_rate, amount=line.amount, landed_unit_cost=line.landed_unit_cost,
         ))
         base_landed_cost = line.landed_unit_cost * new_invoice.fx_rate
@@ -587,18 +653,20 @@ def invoice_amend(invoice_id):
     supplier_ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_SUPPLIER).first()
     stock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_STOCK).first()
     nonstock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5050").first()
-    vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
 
     stock_value, nonstock_value = _split_stock_vs_nonstock_value(line_data, new_invoice.fx_rate)
-    base_vat = vat_total * new_invoice.fx_rate
+    base_tax_breakdown = [(component, amount * new_invoice.fx_rate) for component, amount in tax_breakdown]
+    base_legacy_vat = legacy_vat_total * new_invoice.fx_rate
 
     lines = []
     if stock_value:
         lines.append(gl_service.dr(stock_acct.id, stock_value, memo=f"Goods received {new_invoice.number} (amendment of {original.number})"))
     if nonstock_value:
         lines.append(gl_service.dr(nonstock_acct.id, nonstock_value, memo=f"Non-stock purchase {new_invoice.number} (amendment)"))
-    if base_vat:
-        lines.append(gl_service.dr(vat_input.id, base_vat, memo=f"VAT on {new_invoice.number} (amendment)"))
+    lines.extend(tax_service.gl_lines_for_tax(base_tax_breakdown, subsidiary_service.active_subsidiary_id(), DR, memo=f"VAT on {new_invoice.number} (amendment)"))
+    if base_legacy_vat:
+        legacy_vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
+        lines.append(gl_service.dr(legacy_vat_input.id, base_legacy_vat, memo=f"VAT on {new_invoice.number} (amendment, legacy rate)"))
     lines.append(gl_service.cr(
         supplier_ctrl.id, total, currency_code=new_invoice.currency_code, fx_rate=new_invoice.fx_rate,
         partner_type="supplier", partner_id=new_invoice.supplier_id, memo=f"Purchase invoice {new_invoice.number} (amendment of {original.number})",

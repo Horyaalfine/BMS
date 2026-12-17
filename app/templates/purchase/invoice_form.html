@@ -42,6 +42,13 @@
   </div>
 
   <div class="row g-3 mb-3">
+    <div class="col-md-3">
+      <label class="form-label">Tax Template (default for new lines)</label>
+      <select name="header_tax_template_id" id="header_tax_template_id" class="form-select" onchange="applyHeaderTaxTemplate()">
+        <option value="">— none —</option>
+        {% for t in tax_templates %}<option value="{{ t.id }}" data-rate="{{ t.total_rate }}"{{ ' selected' if (invoice and invoice.tax_template_id==t.id) or (not invoice and t.is_default) else '' }}>{{ t.name }} ({{ t.total_rate }}%)</option>{% endfor %}
+      </select>
+    </div>
     <div class="col-md-2">
       <label class="form-label">Purchase Type</label>
       <select name="purchase_type" class="form-select">
@@ -81,7 +88,7 @@
   </div>
 
   <table class="table table-sm" id="lines">
-    <thead><tr><th>Item code / name</th><th style="width:110px">Qty</th><th style="width:130px">Unit Cost</th><th style="width:100px">VAT %</th><th style="width:140px" class="text-end">Line Total</th><th></th></tr></thead>
+    <thead><tr><th>Item code / name</th><th style="width:110px">Qty</th><th style="width:130px">Unit Cost</th><th style="width:170px">Tax Template</th><th style="width:140px" class="text-end">Line Total</th><th></th></tr></thead>
     <tbody>
       {% set rows = invoice.lines if invoice else [None] %}
       {% for row in rows %}
@@ -96,7 +103,12 @@
         </td>
         <td><input type="number" step="0.001" name="qty" class="form-control form-control-sm line-input" value="{{ row.qty if row else 1 }}" required></td>
         <td><input type="number" step="0.01" name="unit_cost" class="form-control form-control-sm line-input" value="{{ row.unit_cost if row else '' }}" required></td>
-        <td><input type="number" step="0.01" name="vat_rate" class="form-control form-control-sm line-input" value="{{ row.vat_rate if row else default_vat }}"></td>
+        <td>
+          <select name="tax_template_id" class="form-select form-select-sm line-input line-tax-template">
+            <option value="">— none —</option>
+            {% for t in tax_templates %}<option value="{{ t.id }}" data-rate="{{ t.total_rate }}"{{ ' selected' if (row and row.tax_template_id==t.id) or (not row and t.is_default) else '' }}>{{ t.name }} ({{ t.total_rate }}%)</option>{% endfor %}
+          </select>
+        </td>
         <td class="text-end line-total fw-semibold">0.00</td>
         <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeLine(this)">×</button></td>
       </tr>
@@ -276,13 +288,27 @@ document.getElementById('niSave').addEventListener('click', function () {
 </script>
 
 <script>
-const DEFAULT_VAT = "{{ default_vat }}";
+const DEFAULT_TAX_TEMPLATE_ID = document.getElementById('header_tax_template_id').value;
 const PRESERVED_CHARGES = {{ ((invoice.transport_amount or 0) + (invoice.other_charges or 0)) if invoice else 0 }};
+function zeroRateTemplateId() {
+  // Best-effort: a non-vatable item should default to a 0% template if
+  // one exists among the active Purchase templates; otherwise it falls
+  // back to the header's own default (the user can still change it).
+  const opts = document.querySelector('.line-tax-template').options;
+  for (const o of opts) { if (o.value && parseFloat(o.dataset.rate) === 0) return o.value; }
+  return DEFAULT_TAX_TEMPLATE_ID;
+}
+function applyHeaderTaxTemplate() {
+  // Changing the header's Tax Template only re-defaults blank/unset
+  // line selections — it never overwrites a line the user has already
+  // deliberately set, since a document can legitimately mix templates.
+}
 function addLine() {
   const tbody = document.querySelector('#lines tbody');
   if (!tbody.rows.length) return;
   const row = tbody.rows[0].cloneNode(true);
-  row.querySelectorAll('input').forEach(i => { i.value = i.name === 'qty' ? '1' : (i.name === 'vat_rate' ? DEFAULT_VAT : ''); });
+  row.querySelectorAll('input').forEach(i => { i.value = i.name === 'qty' ? '1' : ''; });
+  row.querySelector('.line-tax-template').value = DEFAULT_TAX_TEMPLATE_ID;
   row.querySelector('.line-total').textContent = '0.00';
   tbody.appendChild(row);
   recalc();
@@ -296,7 +322,8 @@ function removeLine(btn) {
     // Never let the table go to zero rows — "+ Add line" clones the first
     // row, so with none left it would silently stop working. Clear this
     // last row back to defaults instead of removing it.
-    row.querySelectorAll('input').forEach(i => { i.value = i.name === 'qty' ? '1' : (i.name === 'vat_rate' ? DEFAULT_VAT : ''); });
+    row.querySelectorAll('input').forEach(i => { i.value = i.name === 'qty' ? '1' : ''; });
+    row.querySelector('.line-tax-template').value = DEFAULT_TAX_TEMPLATE_ID;
     row.querySelector('.line-total').textContent = '0.00';
     const sel = row.querySelector('select[name=item_id]');
     if (sel) sel.selectedIndex = 0;
@@ -308,7 +335,8 @@ function recalc() {
   document.querySelectorAll('#lines tbody tr').forEach(row => {
     const qty = parseFloat(row.querySelector('[name=qty]').value) || 0;
     const cost = parseFloat(row.querySelector('[name=unit_cost]').value) || 0;
-    const vatRate = parseFloat(row.querySelector('[name=vat_rate]').value) || 0;
+    const taxSel = row.querySelector('.line-tax-template');
+    const vatRate = parseFloat(taxSel.selectedOptions[0] ? taxSel.selectedOptions[0].dataset.rate : 0) || 0;
     const lineTotal = qty * cost;
     const lineVat = lineTotal * vatRate / 100;
     row.querySelector('.line-total').textContent = lineTotal.toFixed(2);
@@ -324,8 +352,8 @@ document.getElementById('lines').addEventListener('change', function(e){
     const opt = e.target.selectedOptions[0];
     const cost = opt.dataset.cost || 0;
     e.target.closest('tr').querySelector('[name=unit_cost]').value = cost;
-    const vatField = e.target.closest('tr').querySelector('[name=vat_rate]');
-    vatField.value = (opt.dataset.vatable === 'false') ? '0' : DEFAULT_VAT;
+    const taxSel = e.target.closest('tr').querySelector('.line-tax-template');
+    taxSel.value = (opt.dataset.vatable === 'false') ? zeroRateTemplateId() : DEFAULT_TAX_TEMPLATE_ID;
   }
   recalc();
 });

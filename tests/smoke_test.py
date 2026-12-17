@@ -2589,4 +2589,93 @@ with app.app_context():
     assert str(amended73.vat_amount) == "8.75", amended73.vat_amount
 print("73d. Amending a Tax-Template-based Sales Invoice carries its tax_template_id forward correctly OK")
 
-print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice)")
+# ==================== TAX TEMPLATES WIRED INTO PURCHASE INVOICE ====================
+# Mirrors 73a-73d above, but for the Purchase (input-VAT, debit-side)
+# direction: tax posts as a DR to the resolved asset account (1300 VAT
+# Input, by default) rather than a CR to a liability account.
+with app.app_context():
+    from app.models.tax import PURCHASE as _PURCHASE74
+    default_purchase_tpl74 = _TaxTemplate73.query.filter_by(company_id=fourth_id, direction=_PURCHASE74, name="Standard Rate").first()
+    default_purchase_tpl74_id = default_purchase_tpl74.id
+
+r = post("/purchase/invoices/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "header_tax_template_id": str(default_purchase_tpl74_id),
+    "item_id": [str(item5_id)], "qty": ["2"], "unit_cost": ["10"],
+    "tax_template_id": [str(default_purchase_tpl74_id)],
+})
+assert b"posted" in r.data
+with app.app_context():
+    from app.models.purchase import PurchaseInvoice as _PurchaseInvoice74
+    pinv74a = _PurchaseInvoice74.query.filter_by(company_id=fourth_id).order_by(_PurchaseInvoice74.id.desc()).first()
+    assert pinv74a.tax_template_id == default_purchase_tpl74_id
+    assert pinv74a.lines[0].tax_template_id == default_purchase_tpl74_id
+    assert str(pinv74a.lines[0].vat_rate) == "17.50", pinv74a.lines[0].vat_rate
+    # 2 * 10 = 20 subtotal, 17.5% = 3.50 VAT, total 23.50 (no transport/other charges).
+    assert str(pinv74a.subtotal) == "20.00" and str(pinv74a.vat_amount) == "3.50" and str(pinv74a.total) == "23.50", \
+        (pinv74a.subtotal, pinv74a.vat_amount, pinv74a.total)
+    pinv74a_id = pinv74a.id
+    je74a_id = pinv74a.journal_entry_id
+print("74a. Purchase Invoice line using a selected Tax Template computes VAT and stamps tax_template_id on header + line OK")
+
+with app.app_context():
+    je74a = _JournalEntry73.query.get(je74a_id)
+    acct1300_74 = _Account73.query.filter_by(subsidiary_id=fourth_sub_id, code="1300").first()
+    from app.models.gl import DR as _DR74
+    vat_line74 = [jl for jl in je74a.lines if jl.account_id == acct1300_74.id and jl.side == _DR74]
+    assert len(vat_line74) == 1 and str(vat_line74[0].base_amount) == "3.50", vat_line74
+print("74a2. Input VAT posts to the Tax Template component's resolved account (1300) via tax_service, not a hardcoded lookup OK")
+
+# Mixed-template invoice: one line on the default 17.5% template (-> 1300
+# VAT Input), one line on a new 5% Purchase template posting to a
+# DIFFERENT account (1400 "Prepayments", standing in here purely to
+# prove the per-account-grouping mechanism on the debit side too).
+r = post("/masters/tax-templates", {
+    "name": "Reduced Rate (Purchase)", "direction": "purchase",
+    "comp_name": ["VAT"], "comp_rate": ["5"], "comp_account_code": ["1400"],
+})
+with app.app_context():
+    reduced_tpl74 = _TaxTemplate73.query.filter_by(company_id=fourth_id, direction=_PURCHASE74, name="Reduced Rate (Purchase)").first()
+    reduced_tpl74_id = reduced_tpl74.id
+
+r = post("/purchase/invoices/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "header_tax_template_id": str(default_purchase_tpl74_id),
+    "item_id": [str(item5_id), str(item5_id)], "qty": ["1", "1"], "unit_cost": ["100.00", "200.00"],
+    "tax_template_id": [str(default_purchase_tpl74_id), str(reduced_tpl74_id)],
+})
+assert b"posted" in r.data
+with app.app_context():
+    pinv74b = _PurchaseInvoice74.query.filter_by(company_id=fourth_id).order_by(_PurchaseInvoice74.id.desc()).first()
+    # 100 * 17.5% = 17.50, 200 * 5% = 10.00
+    assert str(pinv74b.subtotal) == "300.00" and str(pinv74b.vat_amount) == "27.50", (pinv74b.subtotal, pinv74b.vat_amount)
+    je74b = _JournalEntry73.query.get(pinv74b.journal_entry_id)
+    acct1400_74 = _Account73.query.filter_by(subsidiary_id=fourth_sub_id, code="1400").first()
+    dr1300_74 = [jl for jl in je74b.lines if jl.account_id == acct1300_74.id and jl.side == _DR74]
+    dr1400_74 = [jl for jl in je74b.lines if jl.account_id == acct1400_74.id and jl.side == _DR74]
+    assert len(dr1300_74) == 1 and str(dr1300_74[0].base_amount) == "17.50", dr1300_74
+    assert len(dr1400_74) == 1 and str(dr1400_74[0].base_amount) == "10.00", dr1400_74
+print("74b. A mixed-template Purchase Invoice posts each template's component to its own resolved account, not pooled together OK")
+
+# Legacy fallback: a line with no tax_template_id selected still works
+# exactly as before, off its raw vat_rate (the pre-existing invoice from
+# section 49b, posted before this batch's form redesign).
+with app.app_context():
+    pinv49_check74 = _PurchaseInvoice74.query.get(pinv49.id)
+    assert pinv49_check74.tax_template_id is None
+    assert pinv49_check74.lines[0].tax_template_id is None
+    assert str(pinv49_check74.lines[0].vat_rate) == "20.00", pinv49_check74.lines[0].vat_rate
+print("74c. A Purchase Invoice line with no Tax Template selected still falls back to its raw vat_rate (legacy path) OK")
+
+# Amend carries the original line's own tax_template_id forward.
+post(f"/purchase/invoices/{pinv74a_id}/cancel", {})
+r = post(f"/purchase/invoices/{pinv74a_id}/amend", {})
+with app.app_context():
+    amended74 = _PurchaseInvoice74.query.filter_by(amended_from_id=pinv74a_id).first()
+    assert amended74 is not None
+    assert amended74.tax_template_id == default_purchase_tpl74_id
+    assert amended74.lines[0].tax_template_id == default_purchase_tpl74_id
+    assert str(amended74.vat_amount) == "3.50", amended74.vat_amount
+print("74d. Amending a Tax-Template-based Purchase Invoice carries its tax_template_id forward correctly OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice)")
