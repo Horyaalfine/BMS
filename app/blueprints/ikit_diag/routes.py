@@ -249,9 +249,10 @@ def _purge_company(company_id):
     # 11. Accounts
     del_by(Account, company_id=cid)
 
-    # 12. Subsidiary, Users, Company
-    del_by(Subsidiary, company_id=cid)
+    # 12. Users, Subsidiary, Company (Users reference Subsidiary via
+    # default_subsidiary_id, so they must go first)
     del_by(User, company_id=cid)
+    del_by(Subsidiary, company_id=cid)
 
     company = Company.query.get(cid)
     if company:
