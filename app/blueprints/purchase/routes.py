@@ -1047,15 +1047,18 @@ def order_list():
 def order_new():
     suppliers = Supplier.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Supplier.name).all()
     items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
+    tax_templates = tax_service.active_templates(current_user.company_id, TAX_PURCHASE)
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
         supplier_id = int(request.form["supplier_id"])
         expected_date = request.form.get("expected_date") or None
+        header_tax_template = tax_service.get_template(request.form.get("header_tax_template_id"), current_user.company_id)
         item_ids = request.form.getlist("item_id")
         qtys = request.form.getlist("qty")
         costs = request.form.getlist("unit_cost")
-        vats = request.form.getlist("vat_rate")
+        vats = request.form.getlist("vat_rate") or ([""] * len(item_ids))
+        line_tax_template_ids = request.form.getlist("tax_template_id") or ([""] * len(item_ids))
 
         if not item_ids:
             flash("Add at least one line item.", "danger")
@@ -1068,6 +1071,7 @@ def order_new():
             date=datetime.utcnow().date(),
             supplier_id=supplier_id,
             expected_date=datetime.strptime(expected_date, "%Y-%m-%d").date() if expected_date else None,
+            tax_template_id=header_tax_template.id if header_tax_template else None,
             narration=request.form.get("narration"),
             created_by=current_user.id,
         )
@@ -1076,16 +1080,23 @@ def order_new():
 
         subtotal = Decimal("0")
         vat_total = Decimal("0")
-        for iid, qty, cost, vat in zip(item_ids, qtys, costs, vats):
+        for iid, qty, cost, vat, tpl_id in zip(item_ids, qtys, costs, vats, line_tax_template_ids):
             qty = Decimal(qty)
             cost = Decimal(cost)
-            vat_rate = Decimal(vat or 0)
             amount = qty * cost
+            line_tpl = tax_service.get_template(tpl_id, current_user.company_id)
+            if line_tpl:
+                vat_amt = tax_service.tax_amount_for_line(line_tpl, amount)
+                line_vat_rate = line_tpl.total_rate
+            else:
+                line_vat_rate = Decimal(vat or 0)
+                vat_amt = amount * line_vat_rate / 100
             subtotal += amount
-            vat_total += amount * vat_rate / 100
+            vat_total += vat_amt
             db.session.add(PurchaseOrderLine(
                 purchase_order_id=po.id, item_id=int(iid), qty=qty, unit_cost=cost,
-                vat_rate=vat_rate, amount=amount,
+                tax_template_id=line_tpl.id if line_tpl else None,
+                vat_rate=line_vat_rate, amount=amount,
             ))
 
         po.subtotal = subtotal
@@ -1095,7 +1106,7 @@ def order_new():
         flash(f"Purchase order {po.number} saved.", "success")
         return redirect(url_for("purchase.order_view", order_id=po.id))
 
-    return render_template("purchase/order_form.html", suppliers=suppliers, items=items)
+    return render_template("purchase/order_form.html", suppliers=suppliers, items=items, tax_templates=tax_templates)
 
 
 @bp.route("/orders/<int:order_id>")
@@ -1133,6 +1144,7 @@ def order_to_invoice(order_id):
         location_id=location_id,
         currency_code=po.currency_code,
         fx_rate=Decimal("1"),
+        tax_template_id=po.tax_template_id,
         transport_amount=transport_amount,
         other_charges=other_charges,
         narration=f"From purchase order {po.number}",
@@ -1141,14 +1153,29 @@ def order_to_invoice(order_id):
     db.session.add(invoice)
     db.session.flush()
 
+    # Same dual-path split as every other GL-posting document: a line
+    # carrying its own tax_template_id (set when the order was created)
+    # replays through the template engine for per-account posting; a
+    # legacy line (no template, pre-dates the feature) replays its flat
+    # vat_rate into a single pooled posting, exactly as before.
     line_data = []
     subtotal = Decimal("0")
     vat_total = Decimal("0")
+    tax_breakdown = []
+    legacy_vat_total = Decimal("0")
     for l in po.lines:
         amount = l.qty * l.unit_cost
         subtotal += amount
         vat_total += amount * l.vat_rate / 100
-        line_data.append({"item_id": l.item_id, "qty": l.qty, "cost": l.unit_cost, "vat_rate": l.vat_rate, "amount": amount})
+        line_tpl = tax_service.get_template(l.tax_template_id, current_user.company_id)
+        if line_tpl:
+            tax_breakdown.extend(tax_service.component_breakdown_for_line(line_tpl, amount))
+        else:
+            legacy_vat_total += amount * l.vat_rate / 100
+        line_data.append({
+            "item_id": l.item_id, "qty": l.qty, "cost": l.unit_cost,
+            "tax_template_id": l.tax_template_id, "vat_rate": l.vat_rate, "amount": amount,
+        })
 
     extra_landed = transport_amount + other_charges
     for ld in line_data:
@@ -1157,7 +1184,8 @@ def order_to_invoice(order_id):
         ld["landed_unit_cost"] = landed_unit_cost
         db.session.add(PurchaseInvoiceLine(
             invoice_id=invoice.id, item_id=ld["item_id"], qty=ld["qty"], unit_cost=ld["cost"],
-            vat_rate=ld["vat_rate"], amount=ld["amount"], landed_unit_cost=landed_unit_cost,
+            tax_template_id=ld["tax_template_id"], vat_rate=ld["vat_rate"], amount=ld["amount"],
+            landed_unit_cost=landed_unit_cost,
         ))
         stock_service.move_stock(
             current_user.company_id, ld["item_id"], location_id, "in", "purchase_receipt",
@@ -1175,17 +1203,26 @@ def order_to_invoice(order_id):
     supplier_ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_SUPPLIER).first()
     stock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_STOCK).first()
     nonstock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5050").first()
-    vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
 
     stock_value, nonstock_value = _split_stock_vs_nonstock_value(line_data, invoice.fx_rate)
+    # tax_breakdown/legacy_vat_total were accumulated in document currency
+    # (matching how `amount` is computed above); convert to base currency
+    # immediately before posting, same as every other monetary amount on
+    # this document -- fx_rate is always 1 here (set above), so this is a
+    # no-op in practice, but keeps the same shape as the direct Purchase
+    # Invoice route in case that ever changes.
+    base_tax_breakdown = [(component, amount * invoice.fx_rate) for component, amount in tax_breakdown]
+    base_legacy_vat = legacy_vat_total * invoice.fx_rate
 
     lines = []
     if stock_value:
         lines.append(gl_service.dr(stock_acct.id, stock_value, memo=f"Goods received {invoice.number}"))
     if nonstock_value:
         lines.append(gl_service.dr(nonstock_acct.id, nonstock_value, memo=f"Non-stock purchase {invoice.number}"))
-    if vat_total:
-        lines.append(gl_service.dr(vat_input.id, vat_total, memo=f"VAT on {invoice.number}"))
+    lines.extend(tax_service.gl_lines_for_tax(base_tax_breakdown, subsidiary_service.active_subsidiary_id(), DR, memo=f"VAT on {invoice.number}"))
+    if base_legacy_vat:
+        legacy_vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
+        lines.append(gl_service.dr(legacy_vat_input.id, base_legacy_vat, memo=f"VAT on {invoice.number} (no tax template)"))
     lines.append(gl_service.cr(
         supplier_ctrl.id, total, partner_type="supplier", partner_id=po.supplier_id,
         memo=f"Purchase invoice {invoice.number}",

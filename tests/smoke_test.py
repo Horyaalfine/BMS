@@ -2994,4 +2994,89 @@ with app.app_context():
     assert inv30_check78.lines[0].tax_template_id is None
 print("78d. A pre-existing Proforma -> Invoice conversion with no Tax Template selected still falls back to raw vat_rate (legacy path) end to end OK")
 
-print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return + Tax Templates wired into Purchase Return + Tax Templates wired into Quotation/Sales Order + Tax Templates wired into Proforma Invoice)")
+# ==================== TAX TEMPLATES WIRED INTO PURCHASE ORDER ====================
+# Last of the eight document types. Mirrors 77/78 above, but for the
+# Purchase (input-VAT) direction: Purchase Order never posts to GL
+# itself (non-GL, pre-receipt document), so wiring it means carrying a
+# selected Tax Template through header + lines; the actual GL posting
+# only happens at the Purchase Order -> Invoice conversion
+# (order_to_invoice in purchase/routes.py), which previously posted a
+# flat pooled vat_rate as a DR to a hardcoded account (1300) and now
+# uses the same per-account tax_service engine as the direct Purchase
+# Invoice route.
+r = post("/purchase/orders/new", {
+    "supplier_id": str(sup5a_id),
+    "header_tax_template_id": str(default_purchase_tpl74_id),
+    "item_id": [str(item5_id)], "qty": ["2"], "unit_cost": ["10.00"],
+    "tax_template_id": [str(default_purchase_tpl74_id)],
+    "narration": "Purchase order with Tax Template",
+})
+assert b"saved" in r.data.lower()
+with app.app_context():
+    from app.models.pipeline import PurchaseOrder as _PurchaseOrder79
+    po79a = _PurchaseOrder79.query.filter_by(company_id=fourth_id).order_by(_PurchaseOrder79.id.desc()).first()
+    assert po79a.tax_template_id == default_purchase_tpl74_id
+    assert po79a.lines[0].tax_template_id == default_purchase_tpl74_id
+    assert str(po79a.lines[0].vat_rate) == "17.50", po79a.lines[0].vat_rate
+    assert str(po79a.subtotal) == "20.00" and str(po79a.vat_amount) == "3.50" and str(po79a.total) == "23.50", \
+        (po79a.subtotal, po79a.vat_amount, po79a.total)
+    po79a_id = po79a.id
+print("79a. Purchase Order line using a selected Tax Template computes VAT and stamps tax_template_id on header + line OK")
+
+r = post(f"/purchase/orders/{po79a_id}/convert", {
+    "location_id": str(loc4_id), "transport_amount": "0", "other_charges": "0",
+})
+assert b"converted" in r.data.lower(), r.data[:1500]
+with app.app_context():
+    pinv79a = _PurchaseInvoice74.query.filter_by(company_id=fourth_id).order_by(_PurchaseInvoice74.id.desc()).first()
+    assert pinv79a.tax_template_id == default_purchase_tpl74_id
+    assert pinv79a.lines[0].tax_template_id == default_purchase_tpl74_id
+    assert str(pinv79a.vat_amount) == "3.50", pinv79a.vat_amount
+    je79a = _JournalEntry73.query.get(pinv79a.journal_entry_id)
+    from app.models.gl import DR as _DR79
+    dr1300_79a = [jl for jl in je79a.lines if jl.account_id == acct1300_74.id and jl.side == _DR79]
+    assert len(dr1300_79a) == 1 and str(dr1300_79a[0].base_amount) == "3.50", dr1300_79a
+print("79b. Converting a Purchase Order (with a Tax Template) to an Invoice posts VAT via tax_service to the resolved account, not pooled OK")
+
+# Mixed-template Purchase Order: default 17.5% (-> 1300) + "Reduced Rate
+# (Purchase)" 5% (-> 1400), proving the conversion's GL posting groups
+# by resolved account rather than pooling.
+r = post("/purchase/orders/new", {
+    "supplier_id": str(sup5a_id),
+    "header_tax_template_id": str(default_purchase_tpl74_id),
+    "item_id": [str(item5_id), str(item5_id)], "qty": ["1", "1"], "unit_cost": ["100.00", "200.00"],
+    "tax_template_id": [str(default_purchase_tpl74_id), str(reduced_tpl74_id)],
+    "narration": "Mixed-template purchase order",
+})
+assert b"saved" in r.data.lower()
+with app.app_context():
+    po79c = _PurchaseOrder79.query.filter_by(company_id=fourth_id).order_by(_PurchaseOrder79.id.desc()).first()
+    assert str(po79c.subtotal) == "300.00" and str(po79c.vat_amount) == "27.50", (po79c.subtotal, po79c.vat_amount)
+    po79c_id = po79c.id
+
+r = post(f"/purchase/orders/{po79c_id}/convert", {
+    "location_id": str(loc4_id), "transport_amount": "0", "other_charges": "0",
+})
+assert b"converted" in r.data.lower(), r.data[:1500]
+with app.app_context():
+    pinv79c = _PurchaseInvoice74.query.filter_by(company_id=fourth_id).order_by(_PurchaseInvoice74.id.desc()).first()
+    je79c = _JournalEntry73.query.get(pinv79c.journal_entry_id)
+    dr1300_79c = [jl for jl in je79c.lines if jl.account_id == acct1300_74.id and jl.side == _DR79]
+    dr1400_79c = [jl for jl in je79c.lines if jl.account_id == acct1400_74.id and jl.side == _DR79]
+    assert len(dr1300_79c) == 1 and str(dr1300_79c[0].base_amount) == "17.50", dr1300_79c
+    assert len(dr1400_79c) == 1 and str(dr1400_79c[0].base_amount) == "10.00", dr1400_79c
+print("79c. A mixed-template Purchase Order -> Invoice conversion posts each template's component to its own resolved account OK")
+
+# Legacy fallback: the pre-existing section-32/33 Purchase Order ->
+# Invoice conversion (posted with no tax_template_id at all) still
+# works unchanged end to end.
+with app.app_context():
+    po32_check79 = _PurchaseOrder79.query.get(int(po_id))
+    assert po32_check79.tax_template_id is None
+    assert po32_check79.lines[0].tax_template_id is None
+    pinv32_check79 = _PurchaseInvoice74.query.get(po32_check79.purchase_invoice_id)
+    assert pinv32_check79.tax_template_id is None
+    assert pinv32_check79.lines[0].tax_template_id is None
+print("79d. A pre-existing Purchase Order -> Invoice conversion with no Tax Template selected still falls back to raw vat_rate (legacy path) end to end OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return + Tax Templates wired into Purchase Return + Tax Templates wired into Quotation/Sales Order + Tax Templates wired into Proforma Invoice + Tax Templates wired into Purchase Order -- all eight document types now wired)")
