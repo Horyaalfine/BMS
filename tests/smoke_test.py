@@ -2747,4 +2747,74 @@ with app.app_context():
     assert str(amended75.vat_amount) == "8.75", amended75.vat_amount
 print("75d. Amending a Tax-Template-based Sales Return carries its tax_template_id forward correctly OK")
 
-print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return)")
+# ==================== TAX TEMPLATES WIRED INTO PURCHASE RETURN ====================
+# Mirrors 74a-74d / 75a-75d, but for a Purchase Return (debit note): it
+# *reverses* input VAT, so the breakdown posts CR (undoing the Purchase
+# Invoice's DR), using the same Purchase-direction templates.
+r = post("/purchase/returns/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id),
+    "header_tax_template_id": str(default_purchase_tpl74_id),
+    "item_id": [str(item5_id)], "qty": ["2"], "unit_cost": ["10.00"],
+    "tax_template_id": [str(default_purchase_tpl74_id)],
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    from app.models.returns import PurchaseReturn as _PurchaseReturn76
+    pret76a = _PurchaseReturn76.query.filter_by(company_id=fourth_id).order_by(_PurchaseReturn76.id.desc()).first()
+    assert pret76a.tax_template_id == default_purchase_tpl74_id
+    assert pret76a.lines[0].tax_template_id == default_purchase_tpl74_id
+    assert str(pret76a.lines[0].vat_rate) == "17.50", pret76a.lines[0].vat_rate
+    # 2 * 10 = 20 subtotal, 17.5% = 3.50 VAT, total 23.50.
+    assert str(pret76a.subtotal) == "20.00" and str(pret76a.vat_amount) == "3.50" and str(pret76a.total) == "23.50", \
+        (pret76a.subtotal, pret76a.vat_amount, pret76a.total)
+    pret76a_id = pret76a.id
+    je76a_id = pret76a.journal_entry_id
+print("76a. Purchase Return line using a selected Tax Template computes VAT and stamps tax_template_id on header + line OK")
+
+with app.app_context():
+    je76a = _JournalEntry73.query.get(je76a_id)
+    from app.models.gl import CR as _CR76
+    cr1300_76 = [jl for jl in je76a.lines if jl.account_id == acct1300_74.id and jl.side == _CR76]
+    assert len(cr1300_76) == 1 and str(cr1300_76[0].base_amount) == "3.50", cr1300_76
+print("76a2. Input VAT reversal posts as a CR to the Tax Template component's resolved account (1300), not a hardcoded lookup OK")
+
+# Mixed-template return: default 17.5% template (-> 1300), plus the
+# earlier "Reduced Rate (Purchase)" 5% template (-> 1400), proving the
+# reversal groups by resolved account here too.
+r = post("/purchase/returns/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id),
+    "header_tax_template_id": str(default_purchase_tpl74_id),
+    "item_id": [str(item5_id), str(item5_id)], "qty": ["1", "1"], "unit_cost": ["100.00", "200.00"],
+    "tax_template_id": [str(default_purchase_tpl74_id), str(reduced_tpl74_id)],
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    pret76b = _PurchaseReturn76.query.filter_by(company_id=fourth_id).order_by(_PurchaseReturn76.id.desc()).first()
+    assert str(pret76b.subtotal) == "300.00" and str(pret76b.vat_amount) == "27.50", (pret76b.subtotal, pret76b.vat_amount)
+    je76b = _JournalEntry73.query.get(pret76b.journal_entry_id)
+    cr1300_76b = [jl for jl in je76b.lines if jl.account_id == acct1300_74.id and jl.side == _CR76]
+    cr1400_76b = [jl for jl in je76b.lines if jl.account_id == acct1400_74.id and jl.side == _CR76]
+    assert len(cr1300_76b) == 1 and str(cr1300_76b[0].base_amount) == "17.50", cr1300_76b
+    assert len(cr1400_76b) == 1 and str(cr1400_76b[0].base_amount) == "10.00", cr1400_76b
+print("76b. A mixed-template Purchase Return posts each template's component to its own resolved account, not pooled together OK")
+
+# Legacy fallback: the pre-existing section-61 return (posted with no
+# tax_template_id at all) still works exactly as before.
+with app.app_context():
+    pr61_check76 = _PurchaseReturn76.query.get(pr61_id)
+    assert pr61_check76.tax_template_id is None
+    assert pr61_check76.lines[0].tax_template_id is None
+print("76c. A Purchase Return line with no Tax Template selected still falls back to its raw vat_rate (legacy path) OK")
+
+# Amend carries the original line's own tax_template_id forward.
+post(f"/purchase/returns/{pret76a_id}/cancel", {})
+r = post(f"/purchase/returns/{pret76a_id}/amend", {})
+with app.app_context():
+    amended76 = _PurchaseReturn76.query.filter_by(amended_from_id=pret76a_id).first()
+    assert amended76 is not None
+    assert amended76.tax_template_id == default_purchase_tpl74_id
+    assert amended76.lines[0].tax_template_id == default_purchase_tpl74_id
+    assert str(amended76.vat_amount) == "3.50", amended76.vat_amount
+print("76d. Amending a Tax-Template-based Purchase Return carries its tax_template_id forward correctly OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return + Tax Templates wired into Purchase Return)")

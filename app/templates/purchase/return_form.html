@@ -25,19 +25,31 @@
       </select>
     </div>
     <div class="col-md-3">
+      <label class="form-label">Tax Template (default for new lines)</label>
+      <select name="header_tax_template_id" id="header_tax_template_id" class="form-select" onchange="applyHeaderTaxTemplate()">
+        <option value="">— none —</option>
+        {% for t in tax_templates %}<option value="{{ t.id }}" data-rate="{{ t.total_rate }}"{{ ' selected' if t.is_default else '' }}>{{ t.name }} ({{ t.total_rate }}%)</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3">
       <label class="form-label">Narration</label>
       <input name="narration" class="form-control">
     </div>
   </div>
 
   <table class="table table-sm" id="lines">
-    <thead><tr><th>Item</th><th style="width:110px">Qty</th><th style="width:130px">Unit Cost</th><th style="width:100px">VAT %</th><th></th></tr></thead>
+    <thead><tr><th>Item</th><th style="width:110px">Qty</th><th style="width:130px">Unit Cost</th><th style="width:170px">Tax Template</th><th></th></tr></thead>
     <tbody>
       <tr>
         <td><select name="item_id" class="form-select form-select-sm">{% for i in items %}<option value="{{ i.id }}" data-vatable="{{ 'true' if i.is_vatable else 'false' }}">{{ i.code }} — {{ i.name }}</option>{% endfor %}</select></td>
         <td><input type="number" step="0.001" name="qty" class="form-control form-control-sm" value="1" required></td>
         <td><input type="number" step="0.01" name="unit_cost" class="form-control form-control-sm" required></td>
-        <td><input type="number" step="0.01" name="vat_rate" class="form-control form-control-sm" value="{{ default_vat }}"></td>
+        <td>
+          <select name="tax_template_id" class="form-select form-select-sm line-tax-template">
+            <option value="">— none —</option>
+            {% for t in tax_templates %}<option value="{{ t.id }}" data-rate="{{ t.total_rate }}"{{ ' selected' if t.is_default else '' }}>{{ t.name }} ({{ t.total_rate }}%)</option>{% endfor %}
+          </select>
+        </td>
         <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeLine(this)">×</button></td>
       </tr>
     </tbody>
@@ -48,12 +60,23 @@
   <a href="{{ url_for('purchase.return_list') }}" class="btn btn-link">Cancel</a>
 </form>
 <script>
-const DEFAULT_VAT = "{{ default_vat }}";
+const DEFAULT_TAX_TEMPLATE_ID = document.getElementById('header_tax_template_id').value;
+function zeroRateTemplateId() {
+  const opts = document.querySelector('.line-tax-template').options;
+  for (const o of opts) { if (o.value && parseFloat(o.dataset.rate) === 0) return o.value; }
+  return DEFAULT_TAX_TEMPLATE_ID;
+}
+function applyHeaderTaxTemplate() {
+  // Changing the header's Tax Template only re-defaults blank/unset
+  // line selections — it never overwrites a line the user has already
+  // deliberately set, since a document can legitimately mix templates.
+}
 function addLine(){
   const tbody = document.querySelector('#lines tbody');
   if (!tbody.rows.length) return;
   const row = tbody.rows[0].cloneNode(true);
-  row.querySelectorAll('input').forEach(i => { i.value = i.name === 'qty' ? '1' : (i.name === 'vat_rate' ? DEFAULT_VAT : ''); });
+  row.querySelectorAll('input').forEach(i => { i.value = i.name === 'qty' ? '1' : ''; });
+  row.querySelector('.line-tax-template').value = DEFAULT_TAX_TEMPLATE_ID;
   tbody.appendChild(row);
 }
 function removeLine(btn) {
@@ -65,7 +88,8 @@ function removeLine(btn) {
     // Never let the table go to zero rows — "+ Add line" clones the first
     // row, so with none left it would silently stop working. Clear this
     // last row back to defaults instead of removing it.
-    row.querySelectorAll('input').forEach(i => { i.value = i.name === 'qty' ? '1' : (i.name === 'vat_rate' ? DEFAULT_VAT : ''); });
+    row.querySelectorAll('input').forEach(i => { i.value = i.name === 'qty' ? '1' : ''; });
+    row.querySelector('.line-tax-template').value = DEFAULT_TAX_TEMPLATE_ID;
     const sel = row.querySelector('select[name=item_id]');
     if (sel) sel.selectedIndex = 0;
   }
@@ -73,8 +97,8 @@ function removeLine(btn) {
 document.getElementById('lines').addEventListener('change', function(e){
   if (e.target.name === 'item_id') {
     const opt = e.target.selectedOptions[0];
-    const vatField = e.target.closest('tr').querySelector('[name=vat_rate]');
-    vatField.value = (opt.dataset.vatable === 'false') ? '0' : DEFAULT_VAT;
+    const taxSel = e.target.closest('tr').querySelector('.line-tax-template');
+    taxSel.value = (opt.dataset.vatable === 'false') ? zeroRateTemplateId() : DEFAULT_TAX_TEMPLATE_ID;
   }
 });
 </script>

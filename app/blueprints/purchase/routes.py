@@ -8,7 +8,7 @@ from flask_login import login_required, current_user
 
 from app.extensions import db
 from app.models.coa import Account, CONTROL_SUPPLIER, CONTROL_STOCK, CONTROL_BANK, CONTROL_CASH
-from app.models.gl import JournalEntry, DR
+from app.models.gl import JournalEntry, DR, CR
 from app.models.masters import Supplier, Item, StockLocation
 from app.models.purchase import (
     PurchaseInvoice, PurchaseInvoiceLine, Payment, POSTED, DRAFT, CANCELLED,
@@ -806,16 +806,19 @@ def return_new():
         PurchaseInvoice.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), status=POSTED)
         .order_by(PurchaseInvoice.id.desc()).limit(200).all()
     )
+    tax_templates = tax_service.active_templates(current_user.company_id, TAX_PURCHASE)
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
         supplier_id = int(request.form["supplier_id"])
         location_id = int(request.form["location_id"])
         purchase_invoice_id = request.form.get("purchase_invoice_id") or None
+        header_tax_template = tax_service.get_template(request.form.get("header_tax_template_id"), current_user.company_id)
         item_ids = request.form.getlist("item_id")
         qtys = request.form.getlist("qty")
         costs = request.form.getlist("unit_cost")
-        vats = request.form.getlist("vat_rate")
+        vats = request.form.getlist("vat_rate") or ([""] * len(item_ids))
+        line_tax_template_ids = request.form.getlist("tax_template_id") or ([""] * len(item_ids))
 
         if not item_ids:
             flash("Add at least one line item.", "danger")
@@ -829,6 +832,7 @@ def return_new():
             supplier_id=supplier_id,
             purchase_invoice_id=int(purchase_invoice_id) if purchase_invoice_id else None,
             location_id=location_id,
+            tax_template_id=header_tax_template.id if header_tax_template else None,
             narration=request.form.get("narration"),
             created_by=current_user.id,
         )
@@ -839,13 +843,22 @@ def return_new():
         vat_total = Decimal("0")
         stock_subtotal = Decimal("0")
         nonstock_subtotal = Decimal("0")
+        tax_breakdown = []
+        legacy_vat_total = Decimal("0")
 
-        for iid, qty, cost, vat in zip(item_ids, qtys, costs, vats):
+        for iid, qty, cost, vat, tpl_id in zip(item_ids, qtys, costs, vats, line_tax_template_ids):
             qty = Decimal(qty)
             cost = Decimal(cost)
-            vat_rate = Decimal(vat or 0)
             amount = qty * cost
-            vat_amt = amount * vat_rate / 100
+            line_tpl = tax_service.get_template(tpl_id, current_user.company_id)
+            if line_tpl:
+                vat_amt = tax_service.tax_amount_for_line(line_tpl, amount)
+                tax_breakdown.extend(tax_service.component_breakdown_for_line(line_tpl, amount))
+                vat_rate = line_tpl.total_rate
+            else:
+                vat_rate = Decimal(vat or 0)
+                vat_amt = amount * vat_rate / 100
+                legacy_vat_total += vat_amt
             subtotal += amount
             vat_total += vat_amt
 
@@ -861,6 +874,7 @@ def return_new():
             )
             db.session.add(PurchaseReturnLine(
                 return_id=debit_note.id, item_id=int(iid), qty=qty, unit_cost=cost,
+                tax_template_id=line_tpl.id if line_tpl else None,
                 vat_rate=vat_rate, amount=amount,
             ))
 
@@ -873,7 +887,6 @@ def return_new():
         supplier_ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_SUPPLIER).first()
         stock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_STOCK).first()
         nonstock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5050").first()
-        vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
 
         lines = [
             gl_service.dr(supplier_ctrl.id, total, partner_type="supplier", partner_id=supplier_id, memo=f"Purchase return {debit_note.number}"),
@@ -882,8 +895,10 @@ def return_new():
             lines.append(gl_service.cr(stock_acct.id, stock_subtotal, memo=f"Stock returned {debit_note.number}"))
         if nonstock_subtotal:
             lines.append(gl_service.cr(nonstock_acct.id, nonstock_subtotal, memo=f"Non-stock purchase returned {debit_note.number}"))
-        if vat_total:
-            lines.append(gl_service.cr(vat_input.id, vat_total, memo=f"VAT reversed {debit_note.number}"))
+        lines.extend(tax_service.gl_lines_for_tax(tax_breakdown, subsidiary_service.active_subsidiary_id(), CR, memo=f"VAT reversed {debit_note.number}"))
+        if legacy_vat_total:
+            legacy_vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
+            lines.append(gl_service.cr(legacy_vat_input.id, legacy_vat_total, memo=f"VAT reversed {debit_note.number} (no tax template)"))
 
         entry = gl_service.post_journal(
             current_user.company_id, debit_note.date, "purchase_return", lines,
@@ -896,7 +911,8 @@ def return_new():
         return redirect(url_for("purchase.return_list"))
 
     return render_template(
-        "purchase/return_form.html", suppliers=suppliers, items=items, locations=locations, invoices=invoices
+        "purchase/return_form.html", suppliers=suppliers, items=items, locations=locations, invoices=invoices,
+        tax_templates=tax_templates,
     )
 
 
@@ -945,6 +961,7 @@ def return_amend(return_id):
         location_id=original.location_id,
         currency_code=original.currency_code,
         fx_rate=original.fx_rate,
+        tax_template_id=original.tax_template_id,
         narration=f"Amendment of {original.number}" + (f" — {original.narration}" if original.narration else ""),
         amended_from_id=original.id,
         created_by=current_user.id,
@@ -956,10 +973,20 @@ def return_amend(return_id):
     vat_total = Decimal("0")
     stock_subtotal = Decimal("0")
     nonstock_subtotal = Decimal("0")
+    tax_breakdown = []
+    legacy_vat_total = Decimal("0")  # lines predating Tax Templates (no tax_template_id) -- see below
     for line in original.lines:
         amount = line.amount
         subtotal += amount
-        vat_total += amount * (line.vat_rate or 0) / 100
+        if line.tax_template_id:
+            line_tpl = tax_service.get_template(line.tax_template_id, current_user.company_id)
+            vat_amt = tax_service.tax_amount_for_line(line_tpl, amount)
+            tax_breakdown.extend(tax_service.component_breakdown_for_line(line_tpl, amount))
+        else:
+            legacy_amt = amount * (line.vat_rate or 0) / 100
+            legacy_vat_total += legacy_amt
+            vat_amt = legacy_amt
+        vat_total += vat_amt
         item = Item.query.get(line.item_id)
         if item is not None and not item.maintain_stock:
             nonstock_subtotal += amount
@@ -971,6 +998,7 @@ def return_amend(return_id):
         )
         db.session.add(PurchaseReturnLine(
             return_id=new_return.id, item_id=line.item_id, qty=line.qty, unit_cost=line.unit_cost,
+            tax_template_id=line.tax_template_id,
             vat_rate=line.vat_rate, amount=amount,
         ))
 
@@ -983,15 +1011,16 @@ def return_amend(return_id):
     supplier_ctrl = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_SUPPLIER).first()
     stock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=CONTROL_STOCK).first()
     nonstock_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5050").first()
-    vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
 
     lines = [gl_service.dr(supplier_ctrl.id, total, partner_type="supplier", partner_id=new_return.supplier_id, memo=f"Purchase return {new_return.number} (amendment of {original.number})")]
     if stock_subtotal:
         lines.append(gl_service.cr(stock_acct.id, stock_subtotal, memo=f"Stock returned {new_return.number} (amendment)"))
     if nonstock_subtotal:
         lines.append(gl_service.cr(nonstock_acct.id, nonstock_subtotal, memo=f"Non-stock purchase returned {new_return.number} (amendment)"))
-    if vat_total:
-        lines.append(gl_service.cr(vat_input.id, vat_total, memo=f"VAT reversed {new_return.number} (amendment)"))
+    lines.extend(tax_service.gl_lines_for_tax(tax_breakdown, subsidiary_service.active_subsidiary_id(), CR, memo=f"VAT reversed {new_return.number} (amendment)"))
+    if legacy_vat_total:
+        legacy_vat_input = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="1300").first()
+        lines.append(gl_service.cr(legacy_vat_input.id, legacy_vat_total, memo=f"VAT reversed {new_return.number} (amendment, legacy rate)"))
 
     entry = gl_service.post_journal(
         current_user.company_id, new_return.date, "purchase_return", lines,
