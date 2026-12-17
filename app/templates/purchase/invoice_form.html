@@ -96,7 +96,7 @@
         <td>
           <div class="d-flex gap-1">
             <select name="item_id" class="form-select form-select-sm item-select">
-              {% for i in items %}<option value="{{ i.id }}" data-cost="{{ i.cost_price }}" data-vatable="{{ 'true' if i.is_vatable else 'false' }}" data-barcode="{{ i.barcode or '' }}"{{ ' selected' if row and row.item_id==i.id else '' }}>{{ i.code }} — {{ i.name }}</option>{% endfor %}
+              {% for i in items %}<option value="{{ i.id }}" data-cost="{{ i.cost_price }}" data-vatable="{{ 'true' if i.is_vatable else 'false' }}" data-barcode="{{ i.all_barcodes|join('|') }}"{{ ' selected' if row and row.item_id==i.id else '' }}>{{ i.code }} — {{ i.name }}</option>{% endfor %}
             </select>
             <button type="button" class="btn btn-sm btn-outline-secondary" title="New item" onclick="openNewItemModal(this)">+</button>
           </div>
@@ -387,7 +387,7 @@ document.getElementById('scanBarcode').addEventListener('keydown', function (e) 
   if (!code) return;
 
   const match = Array.from(document.querySelectorAll('select.item-select option'))
-    .find(o => o.dataset.barcode && o.dataset.barcode === code);
+    .find(o => o.dataset.barcode && o.dataset.barcode.split('|').includes(code));
   if (!match) {
     msg.textContent = `No item found with barcode "${code}".`;
     msg.classList.remove('d-none');

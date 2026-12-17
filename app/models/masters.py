@@ -169,9 +169,39 @@ class Item(db.Model):
         primaryjoin="Item.id == ItemVariantAttribute.item_id",
     )
 
+    barcodes = db.relationship("ItemBarcode", backref="item", cascade="all, delete-orphan")
+
     __table_args__ = (
         db.UniqueConstraint("company_id", "code", name="uq_item_company_code"),
         db.Index("ix_item_barcode", "company_id", "barcode"),
+    )
+
+    @property
+    def all_barcodes(self):
+        """Every barcode that should scan to this item: the original single
+        `barcode` column (kept as the item's "primary" one, so every
+        existing page that reads/edits it keeps working unchanged) plus any
+        additional ones recorded in ItemBarcode."""
+        extra = [b.barcode for b in self.barcodes]
+        return ([self.barcode] if self.barcode else []) + extra
+
+
+class ItemBarcode(db.Model):
+    """An additional barcode for an Item, beyond its one primary `barcode`
+    column -- some items (different pack sizes, a supplier's own barcode
+    alongside the manufacturer's) legitimately scan under more than one
+    code. Item.barcode itself is left as the "primary" barcode for
+    backward compatibility; this table is purely the extra ones."""
+
+    __tablename__ = "item_barcodes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    item_id = db.Column(db.Integer, db.ForeignKey("items.id"), nullable=False)
+    barcode = db.Column(db.String(64), nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("company_id", "barcode", name="uq_item_barcode_company_barcode"),
     )
 
 

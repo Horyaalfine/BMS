@@ -3220,4 +3220,41 @@ with app.app_context():
     assert bal_loc4b_after_amend83 - bal_loc4b_before83 == _D("4")
 print("83c. Amending a Purchase Invoice carries each line's Target Warehouse forward and re-receives stock there OK")
 
-print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return + Tax Templates wired into Purchase Return + Tax Templates wired into Quotation/Sales Order + Tax Templates wired into Proforma Invoice + Tax Templates wired into Purchase Order + Purchase Type renamed to International + Sales Person/Customer PO/Ref No on Sales Invoice and Sales Order + Sales Invoice line Cost column + Sales Invoice Branch field + Purchase Invoice per-line Target Warehouse)")
+# ==================== MULTIPLE BARCODES PER ITEM ====================
+# An item can now carry more than its one primary `barcode` -- extra
+# barcodes are managed on its Edit page and the Purchase Invoice barcode
+# scan box matches against any of them, not just the primary one.
+with app.app_context():
+    from app.models.masters import Item as _Item84, ItemBarcode as _ItemBarcode84
+    item84 = _Item84.query.filter_by(code="ITM-EDIT", company_id=fourth_id).first()
+    item84_id = item84.id
+    primary_barcode84 = item84.barcode
+
+r = post(f"/masters/items/{item84_id}/barcodes/add", {"barcode": "EXTRA-BC-001"})
+with app.app_context():
+    assert _ItemBarcode84.query.filter_by(item_id=item84_id, barcode="EXTRA-BC-001").first() is not None
+edit84_html = get(f"/masters/items/{item84_id}/edit").data.decode()
+assert "EXTRA-BC-001" in edit84_html
+print("84a. An additional barcode can be added to an item and shows on its Edit page OK")
+
+# Duplicate (same barcode already used elsewhere in the company) is rejected.
+r = post(f"/masters/items/{item84_id}/barcodes/add", {"barcode": "EXTRA-BC-001"})
+with app.app_context():
+    assert _ItemBarcode84.query.filter_by(item_id=item84_id, barcode="EXTRA-BC-001").count() == 1
+print("84b. Adding the same barcode twice does not create a duplicate row OK")
+
+po_form84_html = get("/purchase/invoices/new").data.decode()
+assert "EXTRA-BC-001" in po_form84_html
+print("84c. The Purchase Invoice barcode-scan box carries every item's additional barcodes, not just its primary one OK")
+
+with app.app_context():
+    extra_row84 = _ItemBarcode84.query.filter_by(item_id=item84_id, barcode="EXTRA-BC-001").first()
+    extra_row84_id = extra_row84.id
+post(f"/masters/items/{item84_id}/barcodes/{extra_row84_id}/delete", {})
+with app.app_context():
+    assert _ItemBarcode84.query.filter_by(item_id=item84_id, barcode="EXTRA-BC-001").first() is None
+edit84b_html = get(f"/masters/items/{item84_id}/edit").data.decode()
+assert "EXTRA-BC-001" not in edit84b_html
+print("84d. An additional barcode can be removed OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return + Tax Templates wired into Purchase Return + Tax Templates wired into Quotation/Sales Order + Tax Templates wired into Proforma Invoice + Tax Templates wired into Purchase Order + Purchase Type renamed to International + Sales Person/Customer PO/Ref No on Sales Invoice and Sales Order + Sales Invoice line Cost column + Sales Invoice Branch field + Purchase Invoice per-line Target Warehouse + multiple barcodes per Item)")

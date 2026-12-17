@@ -8,7 +8,7 @@ from app.extensions import db
 from app.models.coa import Account, CONTROL_BANK, CONTROL_CASH, CONTROL_DEPOSITOR, CONTROL_SHAREHOLDER
 from app.models.masters import (
     Item, ItemGroup, ItemAttribute, ItemAttributeValue, ItemTemplateAttribute, ItemVariantAttribute,
-    Customer, Supplier, Depositor, Shareholder, StockLocation,
+    Customer, Supplier, Depositor, Shareholder, StockLocation, ItemBarcode,
 )
 from app.models.tax import TaxTemplate, TaxTemplateComponent, SALES, PURCHASE
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES, ROLE_WAREHOUSE
@@ -301,6 +301,40 @@ def item_edit(item_id):
         "masters/item_edit.html", item=item,
         item_groups=_active_item_groups(), item_attributes=_active_item_attributes(),
     )
+
+
+@bp.route("/items/<int:item_id>/barcodes/add", methods=["POST"])
+@login_required
+def item_barcode_add(item_id):
+    """Record an additional barcode for this item, alongside its one
+    primary `barcode` field -- some items legitimately scan under more
+    than one code (different pack sizes, a supplier's own barcode next to
+    the manufacturer's)."""
+    require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
+    item = Item.query.filter_by(id=item_id, company_id=current_user.company_id).first_or_404()
+    barcode = (request.form.get("barcode") or "").strip()
+    if not barcode:
+        flash("Enter a barcode to add.", "danger")
+        return redirect(url_for("masters.item_edit", item_id=item.id))
+    if barcode == item.barcode or ItemBarcode.query.filter_by(company_id=current_user.company_id, barcode=barcode).first():
+        flash(f'Barcode "{barcode}" is already in use.', "danger")
+        return redirect(url_for("masters.item_edit", item_id=item.id))
+    db.session.add(ItemBarcode(company_id=current_user.company_id, item_id=item.id, barcode=barcode))
+    db.session.commit()
+    flash("Barcode added.", "success")
+    return redirect(url_for("masters.item_edit", item_id=item.id))
+
+
+@bp.route("/items/<int:item_id>/barcodes/<int:barcode_id>/delete", methods=["POST"])
+@login_required
+def item_barcode_delete(item_id, barcode_id):
+    require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
+    item = Item.query.filter_by(id=item_id, company_id=current_user.company_id).first_or_404()
+    row = ItemBarcode.query.filter_by(id=barcode_id, item_id=item.id, company_id=current_user.company_id).first_or_404()
+    db.session.delete(row)
+    db.session.commit()
+    flash("Barcode removed.", "success")
+    return redirect(url_for("masters.item_edit", item_id=item.id))
 
 
 @bp.route("/items/<int:item_id>/variants/new", methods=["GET", "POST"])

@@ -57,5 +57,29 @@
       </form>
     </div></div>
   </div>
+  <div class="col-md-4">
+    <div class="card"><div class="card-body">
+      <h6>Additional barcodes</h6>
+      <p class="text-secondary small">The Barcode field on the left is this item's primary barcode. If it also scans under other codes (a different pack size, a supplier's own code), add them here.</p>
+      {% if item.barcodes %}
+        <ul class="list-group list-group-flush mb-2">
+          {% for b in item.barcodes %}
+            <li class="list-group-item d-flex justify-content-between align-items-center py-1 px-2 small">
+              {{ b.barcode }}
+              <form method="post" action="{{ url_for('masters.item_barcode_delete', item_id=item.id, barcode_id=b.id) }}" class="d-inline" onsubmit="return confirm('Remove barcode {{ b.barcode }}?');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-1">×</button>
+              </form>
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+      <form method="post" action="{{ url_for('masters.item_barcode_add', item_id=item.id) }}" class="d-flex gap-1">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input name="barcode" class="form-control form-control-sm" placeholder="New barcode" required>
+        <button type="submit" class="btn btn-sm btn-outline-secondary">Add</button>
+      </form>
+    </div></div>
+  </div>
 </div>
 {% endblock %}
