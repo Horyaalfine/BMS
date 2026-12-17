@@ -2913,4 +2913,85 @@ with app.app_context():
     assert inv17_check77.lines[0].tax_template_id is None
 print("77e. A pre-existing Quotation -> Sales Order -> Invoice chain with no Tax Template selected still falls back to raw vat_rate (legacy path) end to end OK")
 
-print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return + Tax Templates wired into Purchase Return + Tax Templates wired into Quotation/Sales Order)")
+# ==================== TAX TEMPLATES WIRED INTO PROFORMA INVOICE ====================
+# Proforma Invoice is also a non-GL pre-sales document (sent ahead of a
+# confirmed sale, e.g. for customs or an advance payment) -- same shape
+# as Quotation/Sales Order: carry the Tax Template through header +
+# lines, and the actual GL posting only happens at the Proforma ->
+# Invoice conversion, which previously posted a flat pooled vat_rate to
+# a hardcoded account and now uses the per-account tax_service engine.
+r = post("/sales/proformas/new", {
+    "customer_id": str(cust4_id),
+    "header_tax_template_id": str(default_sales_tpl73_id),
+    "item_id": [str(item4_id)], "qty": ["2"], "unit_price": ["25.00"],
+    "tax_template_id": [str(default_sales_tpl73_id)],
+    "narration": "Proforma with Tax Template",
+})
+assert b"saved" in r.data.lower()
+with app.app_context():
+    from app.models.pipeline import ProformaInvoice as _ProformaInvoice78
+    proforma78a = _ProformaInvoice78.query.filter_by(company_id=fourth_id).order_by(_ProformaInvoice78.id.desc()).first()
+    assert proforma78a.tax_template_id == default_sales_tpl73_id
+    assert proforma78a.lines[0].tax_template_id == default_sales_tpl73_id
+    assert str(proforma78a.lines[0].vat_rate) == "17.50", proforma78a.lines[0].vat_rate
+    assert str(proforma78a.subtotal) == "50.00" and str(proforma78a.vat_amount) == "8.75" and str(proforma78a.total) == "58.75", \
+        (proforma78a.subtotal, proforma78a.vat_amount, proforma78a.total)
+    proforma78a_id = proforma78a.id
+print("78a. Proforma Invoice line using a selected Tax Template computes VAT and stamps tax_template_id on header + line OK")
+
+r = post(f"/sales/proformas/{proforma78a_id}/convert", {
+    "location_id": str(loc4_id), "is_credit": "on",
+})
+assert b"converted" in r.data.lower(), r.data[:1500]
+with app.app_context():
+    inv78a = _SalesInvoice73.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice73.id.desc()).first()
+    assert inv78a.tax_template_id == default_sales_tpl73_id
+    assert inv78a.lines[0].tax_template_id == default_sales_tpl73_id
+    assert str(inv78a.vat_amount) == "8.75", inv78a.vat_amount
+    je78a = _JournalEntry73.query.get(inv78a.journal_entry_id)
+    cr2200_78a = [jl for jl in je78a.lines if jl.account_id == acct2200_73.id and jl.side == _CR73]
+    assert len(cr2200_78a) == 1 and str(cr2200_78a[0].base_amount) == "8.75", cr2200_78a
+print("78b. Converting a Proforma Invoice (with a Tax Template) to an Invoice posts VAT via tax_service to the resolved account, not pooled OK")
+
+# Mixed-template proforma: default 17.5% (-> 2200) + "Reduced Rate" 5%
+# (-> 2300), proving the conversion's GL posting groups by resolved
+# account rather than pooling, same as every other document.
+r = post("/sales/proformas/new", {
+    "customer_id": str(cust4_id),
+    "header_tax_template_id": str(default_sales_tpl73_id),
+    "item_id": [str(item4_id), str(item4_id)], "qty": ["1", "1"], "unit_price": ["100.00", "200.00"],
+    "tax_template_id": [str(default_sales_tpl73_id), str(reduced_tpl73_id)],
+    "narration": "Mixed-template proforma",
+})
+assert b"saved" in r.data.lower()
+with app.app_context():
+    proforma78c = _ProformaInvoice78.query.filter_by(company_id=fourth_id).order_by(_ProformaInvoice78.id.desc()).first()
+    assert str(proforma78c.subtotal) == "300.00" and str(proforma78c.vat_amount) == "27.50", (proforma78c.subtotal, proforma78c.vat_amount)
+    proforma78c_id = proforma78c.id
+
+r = post(f"/sales/proformas/{proforma78c_id}/convert", {
+    "location_id": str(loc4_id), "is_credit": "on",
+})
+assert b"converted" in r.data.lower(), r.data[:1500]
+with app.app_context():
+    inv78c = _SalesInvoice73.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice73.id.desc()).first()
+    je78c = _JournalEntry73.query.get(inv78c.journal_entry_id)
+    cr2200_78c = [jl for jl in je78c.lines if jl.account_id == acct2200_73.id and jl.side == _CR73]
+    cr2300_78c = [jl for jl in je78c.lines if jl.account_id == acct2300_73.id and jl.side == _CR73]
+    assert len(cr2200_78c) == 1 and str(cr2200_78c[0].base_amount) == "17.50", cr2200_78c
+    assert len(cr2300_78c) == 1 and str(cr2300_78c[0].base_amount) == "10.00", cr2300_78c
+print("78c. A mixed-template Proforma -> Invoice conversion posts each template's component to its own resolved account OK")
+
+# Legacy fallback: the pre-existing section-30/31 Proforma -> Invoice
+# conversion (posted with no tax_template_id at all) still works
+# unchanged end to end.
+with app.app_context():
+    proforma30_check78 = _ProformaInvoice78.query.get(int(proforma_id))
+    assert proforma30_check78.tax_template_id is None
+    assert proforma30_check78.lines[0].tax_template_id is None
+    inv30_check78 = _SalesInvoice73.query.get(proforma30_check78.sales_invoice_id)
+    assert inv30_check78.tax_template_id is None
+    assert inv30_check78.lines[0].tax_template_id is None
+print("78d. A pre-existing Proforma -> Invoice conversion with no Tax Template selected still falls back to raw vat_rate (legacy path) end to end OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return + Tax Templates wired into Purchase Return + Tax Templates wired into Quotation/Sales Order + Tax Templates wired into Proforma Invoice)")
