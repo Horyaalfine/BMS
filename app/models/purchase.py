@@ -73,8 +73,14 @@ class PurchaseInvoiceLine(db.Model):
     tax_template_id = db.Column(db.Integer, db.ForeignKey("tax_templates.id"), nullable=True)
     amount = db.Column(db.Numeric(18, 2), nullable=False, default=0)  # qty * unit_cost
     landed_unit_cost = db.Column(db.Numeric(18, 2), default=0)  # after apportioning transport/other charges
+    # Per-line Accepted/Target Warehouse -- a single PO/Invoice can receive
+    # different items into different warehouses. Blank means "use the
+    # invoice header's own Branch/Location", so every pre-existing line
+    # (and every caller that doesn't set this) behaves exactly as before.
+    location_id = db.Column(db.Integer, db.ForeignKey("stock_locations.id"), nullable=True)
 
     item = db.relationship("Item")
+    location = db.relationship("StockLocation")
 
 
 class Payment(db.Model):

@@ -47,18 +47,18 @@
 {% if invoice.narration %}<p>{{ invoice.narration }}</p>{% endif %}
 <div class="card"><div class="card-body">
 <table class="table table-sm">
-  <thead><tr><th>Item</th><th class="text-end">Qty</th><th class="text-end">Unit Cost</th><th class="text-end">Landed Unit Cost</th><th class="text-end">VAT%</th><th class="text-end">Amount</th></tr></thead>
+  <thead><tr><th>Item</th><th class="text-end">Qty</th><th class="text-end">Unit Cost</th><th class="text-end">Landed Unit Cost</th><th class="text-end">VAT%</th><th>Target Warehouse</th><th class="text-end">Amount</th></tr></thead>
   <tbody>
   {% for l in invoice.lines %}
-    <tr><td>{{ l.item.name }}</td><td class="text-end">{{ l.qty }}</td><td class="text-end">{{ "%.2f"|format(l.unit_cost) }}</td><td class="text-end">{{ "%.2f"|format(l.landed_unit_cost) }}</td><td class="text-end">{{ l.vat_rate }}</td><td class="text-end">{{ "%.2f"|format(l.amount) }}</td></tr>
+    <tr><td>{{ l.item.name }}</td><td class="text-end">{{ l.qty }}</td><td class="text-end">{{ "%.2f"|format(l.unit_cost) }}</td><td class="text-end">{{ "%.2f"|format(l.landed_unit_cost) }}</td><td class="text-end">{{ l.vat_rate }}</td><td>{{ l.location.name if l.location else invoice.location.name if invoice.location else "—" }}</td><td class="text-end">{{ "%.2f"|format(l.amount) }}</td></tr>
   {% endfor %}
   </tbody>
   <tfoot>
-    <tr><th colspan="5" class="text-end">Subtotal</th><th class="text-end">{{ "%.2f"|format(invoice.subtotal) }}</th></tr>
-    <tr><th colspan="5" class="text-end">Transport</th><th class="text-end">{{ "%.2f"|format(invoice.transport_amount) }}</th></tr>
-    <tr><th colspan="5" class="text-end">Other charges</th><th class="text-end">{{ "%.2f"|format(invoice.other_charges) }}</th></tr>
-    <tr><th colspan="5" class="text-end">VAT</th><th class="text-end">{{ "%.2f"|format(invoice.vat_amount) }}</th></tr>
-    <tr><th colspan="5" class="text-end">Total payable</th><th class="text-end">{{ "%.2f"|format(invoice.total) }}</th></tr>
+    <tr><th colspan="6" class="text-end">Subtotal</th><th class="text-end">{{ "%.2f"|format(invoice.subtotal) }}</th></tr>
+    <tr><th colspan="6" class="text-end">Transport</th><th class="text-end">{{ "%.2f"|format(invoice.transport_amount) }}</th></tr>
+    <tr><th colspan="6" class="text-end">Other charges</th><th class="text-end">{{ "%.2f"|format(invoice.other_charges) }}</th></tr>
+    <tr><th colspan="6" class="text-end">VAT</th><th class="text-end">{{ "%.2f"|format(invoice.vat_amount) }}</th></tr>
+    <tr><th colspan="6" class="text-end">Total payable</th><th class="text-end">{{ "%.2f"|format(invoice.total) }}</th></tr>
   </tfoot>
 </table>
 </div></div>

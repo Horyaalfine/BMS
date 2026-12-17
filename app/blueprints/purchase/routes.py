@@ -47,7 +47,7 @@ def _reverse_purchase_invoice_postings(invoice, reason):
     for line in invoice.lines:
         base_landed_cost = line.landed_unit_cost * invoice.fx_rate
         stock_service.move_stock(
-            invoice.company_id, line.item_id, invoice.location_id, "out", "purchase_reversal",
+            invoice.company_id, line.item_id, line.location_id or invoice.location_id, "out", "purchase_reversal",
             line.qty, base_landed_cost, source_id=invoice.id,
         )
 
@@ -245,6 +245,9 @@ def invoice_new():
         # a resolved per-template one, since there's no template to resolve.
         vats = request.form.getlist("vat_rate") or ([""] * len(item_ids))
         line_tax_template_ids = request.form.getlist("tax_template_id") or ([""] * len(item_ids))
+        # Per-line Accepted/Target Warehouse -- blank means "use the
+        # invoice header's own Branch", exactly as before this field existed.
+        line_location_ids = request.form.getlist("line_location_id") or ([""] * len(item_ids))
 
         if not item_ids:
             flash("Add at least one line item.", "danger")
@@ -280,7 +283,7 @@ def invoice_new():
         vat_total = Decimal("0")
         tax_breakdown = []
         legacy_vat_total = Decimal("0")
-        for iid, qty, cost, vat, tpl_id in zip(item_ids, qtys, costs, vats, line_tax_template_ids):
+        for iid, qty, cost, vat, tpl_id, line_loc in zip(item_ids, qtys, costs, vats, line_tax_template_ids, line_location_ids):
             qty = Decimal(qty)
             cost = Decimal(cost)
             amount = qty * cost
@@ -300,6 +303,7 @@ def invoice_new():
             line_data.append({
                 "item_id": int(iid), "qty": qty, "cost": cost, "vat_rate": vat_rate, "amount": amount,
                 "tax_template_id": line_tpl.id if line_tpl else None,
+                "location_id": int(line_loc) if line_loc else None,
             })
 
         extra_landed = transport_amount + other_charges
@@ -309,13 +313,13 @@ def invoice_new():
             ld["landed_unit_cost"] = landed_unit_cost
             db.session.add(PurchaseInvoiceLine(
                 invoice_id=invoice.id, item_id=ld["item_id"], qty=ld["qty"], unit_cost=ld["cost"],
-                tax_template_id=ld["tax_template_id"],
+                tax_template_id=ld["tax_template_id"], location_id=ld["location_id"],
                 vat_rate=ld["vat_rate"], amount=ld["amount"], landed_unit_cost=landed_unit_cost,
             ))
             # base-currency landed cost per unit, for stock valuation
             base_landed_cost = landed_unit_cost * fx_rate
             stock_service.move_stock(
-                current_user.company_id, ld["item_id"], location_id, "in", "purchase_receipt",
+                current_user.company_id, ld["item_id"], ld["location_id"] or location_id, "in", "purchase_receipt",
                 ld["qty"], base_landed_cost, source_id=invoice.id,
             )
             # keep item master cost_price roughly current (simple last-cost update)
@@ -424,6 +428,7 @@ def invoice_edit(invoice_id):
         costs = request.form.getlist("unit_cost")
         vats = request.form.getlist("vat_rate") or ([""] * len(item_ids))
         line_tax_template_ids = request.form.getlist("tax_template_id") or ([""] * len(item_ids))
+        line_location_ids = request.form.getlist("line_location_id") or ([""] * len(item_ids))
 
         if not item_ids:
             flash("Add at least one line item.", "danger")
@@ -454,7 +459,7 @@ def invoice_edit(invoice_id):
         vat_total = Decimal("0")
         tax_breakdown = []
         legacy_vat_total = Decimal("0")
-        for iid, qty, cost, vat, tpl_id in zip(item_ids, qtys, costs, vats, line_tax_template_ids):
+        for iid, qty, cost, vat, tpl_id, line_loc in zip(item_ids, qtys, costs, vats, line_tax_template_ids, line_location_ids):
             qty = Decimal(qty)
             cost = Decimal(cost)
             amount = qty * cost
@@ -472,6 +477,7 @@ def invoice_edit(invoice_id):
             line_data.append({
                 "item_id": int(iid), "qty": qty, "cost": cost, "vat_rate": vat_rate, "amount": amount,
                 "tax_template_id": line_tpl.id if line_tpl else None,
+                "location_id": int(line_loc) if line_loc else None,
             })
 
         extra_landed = transport_amount + other_charges
@@ -481,12 +487,12 @@ def invoice_edit(invoice_id):
             ld["landed_unit_cost"] = landed_unit_cost
             db.session.add(PurchaseInvoiceLine(
                 invoice_id=invoice.id, item_id=ld["item_id"], qty=ld["qty"], unit_cost=ld["cost"],
-                tax_template_id=ld["tax_template_id"],
+                tax_template_id=ld["tax_template_id"], location_id=ld["location_id"],
                 vat_rate=ld["vat_rate"], amount=ld["amount"], landed_unit_cost=landed_unit_cost,
             ))
             base_landed_cost = landed_unit_cost * fx_rate
             stock_service.move_stock(
-                current_user.company_id, ld["item_id"], location_id, "in", "purchase_receipt",
+                current_user.company_id, ld["item_id"], ld["location_id"] or location_id, "in", "purchase_receipt",
                 ld["qty"], base_landed_cost, source_id=invoice.id,
             )
             item = Item.query.get(ld["item_id"])
@@ -634,12 +640,12 @@ def invoice_amend(invoice_id):
         vat_total += vat_amt
         db.session.add(PurchaseInvoiceLine(
             invoice_id=new_invoice.id, item_id=line.item_id, qty=line.qty, unit_cost=line.unit_cost,
-            tax_template_id=line.tax_template_id,
+            tax_template_id=line.tax_template_id, location_id=line.location_id,
             vat_rate=line.vat_rate, amount=line.amount, landed_unit_cost=line.landed_unit_cost,
         ))
         base_landed_cost = line.landed_unit_cost * new_invoice.fx_rate
         stock_service.move_stock(
-            current_user.company_id, line.item_id, new_invoice.location_id, "in", "purchase_receipt",
+            current_user.company_id, line.item_id, line.location_id or new_invoice.location_id, "in", "purchase_receipt",
             line.qty, base_landed_cost, source_id=new_invoice.id,
         )
 

@@ -88,7 +88,7 @@
   </div>
 
   <table class="table table-sm" id="lines">
-    <thead><tr><th>Item code / name</th><th style="width:110px">Qty</th><th style="width:130px">Unit Cost</th><th style="width:170px">Tax Template</th><th style="width:140px" class="text-end">Line Total</th><th></th></tr></thead>
+    <thead><tr><th>Item code / name</th><th style="width:110px">Qty</th><th style="width:130px">Unit Cost</th><th style="width:170px">Tax Template</th><th style="width:170px">Target Warehouse</th><th style="width:140px" class="text-end">Line Total</th><th></th></tr></thead>
     <tbody>
       {% set rows = invoice.lines if invoice else [None] %}
       {% for row in rows %}
@@ -109,18 +109,24 @@
             {% for t in tax_templates %}<option value="{{ t.id }}" data-rate="{{ t.total_rate }}"{{ ' selected' if (row and row.tax_template_id==t.id) or (not row and t.is_default) else '' }}>{{ t.name }} ({{ t.total_rate }}%)</option>{% endfor %}
           </select>
         </td>
+        <td>
+          <select name="line_location_id" class="form-select form-select-sm line-input">
+            <option value="">— use invoice Branch —</option>
+            {% for l in locations %}<option value="{{ l.id }}"{{ ' selected' if row and row.location_id==l.id else '' }}>{{ l.name }}</option>{% endfor %}
+          </select>
+        </td>
         <td class="text-end line-total fw-semibold">0.00</td>
         <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeLine(this)">×</button></td>
       </tr>
       {% endfor %}
     </tbody>
     <tfoot>
-      <tr><th colspan="4" class="text-end">Subtotal</th><th class="text-end" id="ftSubtotal">0.00</th><th></th></tr>
-      <tr><th colspan="4" class="text-end">VAT</th><th class="text-end" id="ftVat">0.00</th><th></th></tr>
+      <tr><th colspan="5" class="text-end">Subtotal</th><th class="text-end" id="ftSubtotal">0.00</th><th></th></tr>
+      <tr><th colspan="5" class="text-end">VAT</th><th class="text-end" id="ftVat">0.00</th><th></th></tr>
       {% if invoice and (invoice.transport_amount or invoice.other_charges) %}
-      <tr><th colspan="4" class="text-end">+ Transport / Other charges (already on this invoice)</th><th class="text-end">{{ "%.2f"|format((invoice.transport_amount or 0) + (invoice.other_charges or 0)) }}</th><th></th></tr>
+      <tr><th colspan="5" class="text-end">+ Transport / Other charges (already on this invoice)</th><th class="text-end">{{ "%.2f"|format((invoice.transport_amount or 0) + (invoice.other_charges or 0)) }}</th><th></th></tr>
       {% endif %}
-      <tr><th colspan="4" class="text-end fs-6">Grand Total</th><th class="text-end fs-6" id="ftTotal">0.00</th><th></th></tr>
+      <tr><th colspan="5" class="text-end fs-6">Grand Total</th><th class="text-end fs-6" id="ftTotal">0.00</th><th></th></tr>
     </tfoot>
   </table>
   <button type="button" class="btn btn-sm btn-outline-secondary mb-3" onclick="addLine()">+ Add line</button>
@@ -309,6 +315,7 @@ function addLine() {
   const row = tbody.rows[0].cloneNode(true);
   row.querySelectorAll('input').forEach(i => { i.value = i.name === 'qty' ? '1' : ''; });
   row.querySelector('.line-tax-template').value = DEFAULT_TAX_TEMPLATE_ID;
+  row.querySelector('[name=line_location_id]').value = '';
   row.querySelector('.line-total').textContent = '0.00';
   tbody.appendChild(row);
   recalc();
@@ -324,6 +331,7 @@ function removeLine(btn) {
     // last row back to defaults instead of removing it.
     row.querySelectorAll('input').forEach(i => { i.value = i.name === 'qty' ? '1' : ''; });
     row.querySelector('.line-tax-template').value = DEFAULT_TAX_TEMPLATE_ID;
+    row.querySelector('[name=line_location_id]').value = '';
     row.querySelector('.line-total').textContent = '0.00';
     const sel = row.querySelector('select[name=item_id]');
     if (sel) sel.selectedIndex = 0;

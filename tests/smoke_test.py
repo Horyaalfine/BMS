@@ -3169,4 +3169,55 @@ assert "Branch" in new82_html and sub82_name in new82_html
 assert sub82_name in view80a_html  # the Sales Invoice view checked back in 80a
 print("82a. Sales Invoice new-invoice form and view both show the posting Branch OK")
 
-print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return + Tax Templates wired into Purchase Return + Tax Templates wired into Quotation/Sales Order + Tax Templates wired into Proforma Invoice + Tax Templates wired into Purchase Order + Purchase Type renamed to International + Sales Person/Customer PO/Ref No on Sales Invoice and Sales Order + Sales Invoice line Cost column + Sales Invoice Branch field)")
+# ==================== PURCHASE INVOICE PER-LINE TARGET WAREHOUSE ====================
+# A Purchase Invoice can now receive different lines into different
+# warehouses: a blank per-line selection still falls back to the invoice
+# header's own Branch (so every pre-existing invoice/route behaves exactly
+# as before), but a line can instead target a different StockLocation.
+with app.app_context():
+    bal_loc4_before83 = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))[0]
+    bal_loc4b_before83 = _stock5.current_balance(fourth_id, item5_id, int(loc4b_id))[0]
+
+r = post("/purchase/invoices/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "purchase_type": "local", "payment_terms_days": "0",
+    "item_id": [str(item5_id), str(item5_id)], "qty": ["3", "4"], "unit_cost": ["10", "10"], "vat_rate": ["0", "0"],
+    "line_location_id": ["", str(loc4b_id)],
+})
+assert b"posted" in r.data
+with app.app_context():
+    pinv83 = _PurchaseInvoice5.query.filter_by(company_id=fourth_id).order_by(_PurchaseInvoice5.id.desc()).first()
+    assert pinv83.lines[0].location_id is None
+    assert pinv83.lines[1].location_id == int(loc4b_id)
+    # Line 0 (blank) received into the header's own Branch; line 1 (set)
+    # received into the different, explicitly-targeted warehouse.
+    bal_loc4_after83 = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))[0]
+    bal_loc4b_after83 = _stock5.current_balance(fourth_id, item5_id, int(loc4b_id))[0]
+    assert bal_loc4_after83 - bal_loc4_before83 == _D("3")
+    assert bal_loc4b_after83 - bal_loc4b_before83 == _D("4")
+    pinv83_id = pinv83.id
+view83_html = get(f"/purchase/invoices/{pinv83_id}").data.decode()
+assert "Target Warehouse" in view83_html
+print("83a. Purchase Invoice line using an explicit Target Warehouse receives stock there, a blank line falls back to the header Branch OK")
+
+post(f"/purchase/invoices/{pinv83_id}/cancel", {})
+with app.app_context():
+    bal_loc4_after_cancel83 = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))[0]
+    bal_loc4b_after_cancel83 = _stock5.current_balance(fourth_id, item5_id, int(loc4b_id))[0]
+    assert bal_loc4_after_cancel83 == bal_loc4_before83
+    assert bal_loc4b_after_cancel83 == bal_loc4b_before83
+print("83b. Cancelling reverses each line's stock receipt out of its own Target Warehouse, not just the header Branch OK")
+
+post(f"/purchase/invoices/{pinv83_id}/amend", {})
+with app.app_context():
+    amended83 = _PurchaseInvoice5.query.filter_by(amended_from_id=pinv83_id).first()
+    assert amended83 is not None
+    assert amended83.lines[0].location_id is None
+    assert amended83.lines[1].location_id == int(loc4b_id)
+    bal_loc4_after_amend83 = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))[0]
+    bal_loc4b_after_amend83 = _stock5.current_balance(fourth_id, item5_id, int(loc4b_id))[0]
+    assert bal_loc4_after_amend83 - bal_loc4_before83 == _D("3")
+    assert bal_loc4b_after_amend83 - bal_loc4b_before83 == _D("4")
+print("83c. Amending a Purchase Invoice carries each line's Target Warehouse forward and re-receives stock there OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return + Tax Templates wired into Purchase Return + Tax Templates wired into Quotation/Sales Order + Tax Templates wired into Proforma Invoice + Tax Templates wired into Purchase Order + Purchase Type renamed to International + Sales Person/Customer PO/Ref No on Sales Invoice and Sales Order + Sales Invoice line Cost column + Sales Invoice Branch field + Purchase Invoice per-line Target Warehouse)")
