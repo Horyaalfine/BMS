@@ -11,6 +11,7 @@ from app.models.coa import (
 from app.models.masters import Customer, Supplier, Depositor, Shareholder
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS
 from app.services.gl_service import account_balance, partner_balance
+from app.services import subsidiary_service
 from app.utils import roles_required
 
 bp = Blueprint("coa", __name__)
@@ -82,8 +83,9 @@ def _build_node(acct, balances):
 @bp.route("/")
 @login_required
 def index():
+    active_subsidiary_id = subsidiary_service.active_subsidiary_id()
     accounts = (
-        Account.query.filter_by(company_id=current_user.company_id)
+        Account.query.filter_by(subsidiary_id=active_subsidiary_id)
         .order_by(Account.code).all()
     )
     balances = {a.id: account_balance(a.id) for a in accounts}
@@ -106,10 +108,11 @@ def index():
 @login_required
 @roles_required(ROLE_ADMIN, ROLE_ACCOUNTS)
 def new():
+    active_subsidiary_id = subsidiary_service.active_subsidiary_id()
     parent_id = request.values.get("parent_id", type=int)
     parent = None
     if parent_id:
-        parent = Account.query.filter_by(id=parent_id, company_id=current_user.company_id).first()
+        parent = Account.query.filter_by(id=parent_id, subsidiary_id=active_subsidiary_id).first()
         if not parent:
             flash("Parent account not found.", "danger")
             return redirect(url_for("coa.index"))
@@ -121,11 +124,12 @@ def new():
         is_group = bool(request.form.get("is_group"))
         if not (code and name and type_ in ACCOUNT_TYPES):
             flash("Code, name and a valid type are required.", "danger")
-        elif Account.query.filter_by(company_id=current_user.company_id, code=code).first():
+        elif Account.query.filter_by(subsidiary_id=active_subsidiary_id, code=code).first():
             flash("An account with that code already exists.", "danger")
         else:
             acct = Account(
-                company_id=current_user.company_id, code=code, name=name, type=type_,
+                company_id=current_user.company_id, subsidiary_id=active_subsidiary_id,
+                code=code, name=name, type=type_,
                 parent_id=parent.id if parent else None, is_group=is_group,
             )
             db.session.add(acct)

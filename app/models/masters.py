@@ -40,6 +40,10 @@ class StockLocation(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    # Each warehouse/outlet belongs to exactly one subsidiary -- its stock
+    # and the GL stock postings it drives belong to that subsidiary's own
+    # books. Nullable only until the backfill migration sets it.
+    subsidiary_id = db.Column(db.Integer, db.ForeignKey("subsidiaries.id"), nullable=True)
     name = db.Column(db.String(100), nullable=False)
     type = db.Column(db.String(20), nullable=False, default=WAREHOUSE)
     is_active = db.Column(db.Boolean, default=True)

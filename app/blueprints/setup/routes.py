@@ -10,8 +10,8 @@ from app.models.coa import (
     CONTROL_SHAREHOLDER, CONTROL_BANK, ASSET,
 )
 from app.models.masters import Customer, Supplier, Depositor, Shareholder, Item, ItemGroup, StockLocation
-from app.models.tenant import ROLE_ADMIN, ROLES, User
-from app.services import gl_service, stock_service
+from app.models.tenant import ROLE_ADMIN, ROLES, User, Subsidiary
+from app.services import gl_service, stock_service, subsidiary_service, bootstrap
 from app.utils import roles_required
 
 bp = Blueprint("setup", __name__, url_prefix="/setup")
@@ -86,7 +86,10 @@ def startup():
                 continue
             amount = _dec(amount)
             code = _next_account_code(company.id, "1011")
-            acct = Account(company_id=company.id, code=code, name=name, type=ASSET, control_type=CONTROL_BANK)
+            # At this point in onboarding the company has only its one
+            # root subsidiary, so this is unambiguous.
+            root_sub = subsidiary_service.root_subsidiary(company.id)
+            acct = Account(company_id=company.id, subsidiary_id=root_sub.id, code=code, name=name, type=ASSET, control_type=CONTROL_BANK)
             db.session.add(acct)
             db.session.flush()
             if amount != 0:
@@ -411,3 +414,58 @@ def profile():
         return redirect(url_for("setup.profile"))
 
     return render_template("shared/company_profile.html", company=company, months=_MONTHS)
+
+
+# ---------------- Subsidiaries (legal entities / branches) ----------------
+@bp.route("/subsidiaries", methods=["GET", "POST"])
+@login_required
+@roles_required(ROLE_ADMIN)
+def subsidiaries():
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        code = request.form.get("code", "").strip().upper()
+        parent_id = request.form.get("parent_id", type=int)
+        parent = Subsidiary.query.filter_by(id=parent_id, company_id=current_user.company_id).first() if parent_id else None
+
+        if not (name and code):
+            flash("Name and code are required.", "danger")
+        elif Subsidiary.query.filter_by(company_id=current_user.company_id, code=code).first():
+            flash("A subsidiary with that code already exists.", "danger")
+        elif parent_id and not parent:
+            flash("Parent subsidiary not found.", "danger")
+        else:
+            if parent:
+                bootstrap.seed_subsidiary(current_user.company_id, parent, name, code)
+            else:
+                # A new root subsidiary (independent legal entity, not a
+                # subsidiary OF anything) -- its own currency, own COA.
+                new_root = Subsidiary(
+                    company_id=current_user.company_id, parent_id=None, name=name, code=code,
+                    base_currency=request.form.get("base_currency") or current_user.company.base_currency,
+                )
+                db.session.add(new_root)
+                db.session.flush()
+                bootstrap.seed_chart_of_accounts(current_user.company_id, new_root.id)
+                from app.models.masters import StockLocation
+                db.session.add(StockLocation(
+                    company_id=current_user.company_id, subsidiary_id=new_root.id,
+                    name=f"{name} Warehouse", type=StockLocation.WAREHOUSE,
+                ))
+            db.session.commit()
+            flash(f"Subsidiary {code} — {name} created, with its own Chart of Accounts.", "success")
+            return redirect(url_for("setup.subsidiaries"))
+
+    tree = subsidiary_service.list_subsidiaries(current_user.company_id)
+    active_id = subsidiary_service.active_subsidiary_id()
+    return render_template("shared/subsidiaries.html", tree=tree, active_id=active_id)
+
+
+@bp.route("/subsidiaries/switch", methods=["POST"])
+@login_required
+def switch_subsidiary():
+    subsidiary_id = request.form.get("subsidiary_id", type=int)
+    if subsidiary_service.set_active_subsidiary(subsidiary_id):
+        flash(f"Switched to {Subsidiary.query.get(subsidiary_id).name}.", "success")
+    else:
+        flash("Could not switch subsidiary.", "danger")
+    return redirect(request.referrer or url_for("dashboard.index"))

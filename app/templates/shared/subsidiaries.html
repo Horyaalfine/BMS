@@ -1,0 +1,55 @@
+{% extends "shared/base.html" %}
+{% block title %}Subsidiaries / Branches{% endblock %}
+{% block content %}
+<h3 class="mb-3">Subsidiaries / Branches</h3>
+<p class="text-secondary">
+  Each subsidiary is its own legal entity with its own Chart of Accounts, warehouses and currency.
+  A new one made under a parent clones that parent's chart of accounts, so account codes line up for consolidated reporting.
+  The one you're currently posting into is shown at the top of the page, and admins can switch it there.
+</p>
+
+<div class="card mb-3"><div class="card-body">
+  <h5>Existing subsidiaries</h5>
+  <table class="table table-sm">
+    <thead><tr><th>Name</th><th>Code</th><th>Currency</th><th>Type</th></tr></thead>
+    <tbody>
+    {% for sub, depth in tree %}
+      <tr {% if active_id == sub.id %}class="table-success"{% endif %}>
+        <td>{{ ("&nbsp;&nbsp;&nbsp;&nbsp;" * depth) | safe }}{{ sub.name }}{% if active_id == sub.id %} <span class="badge bg-success">active</span>{% endif %}</td>
+        <td>{{ sub.code }}</td>
+        <td>{{ sub.base_currency }}</td>
+        <td>{{ "Group (non-posting)" if sub.is_group else "Posting entity" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div></div>
+
+<div class="card" style="max-width:560px;"><div class="card-body">
+  <h5>Add a subsidiary</h5>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="mb-2"><label class="form-label">Name</label><input name="name" class="form-control" required></div>
+    <div class="mb-2"><label class="form-label">Code</label><input name="code" class="form-control" maxlength="20" required placeholder="e.g. HAR, WEM"></div>
+    <div class="mb-2">
+      <label class="form-label">Parent subsidiary</label>
+      <select name="parent_id" class="form-select">
+        <option value="">None — a new, independent legal entity with its own currency</option>
+        {% for sub, depth in tree %}
+          <option value="{{ sub.id }}">{{ "—" * depth }} {{ sub.name }} ({{ sub.code }})</option>
+        {% endfor %}
+      </select>
+      <div class="form-text">Choosing a parent makes this a subsidiary of it: same currency, cloned Chart of Accounts, rolls up into that parent's consolidated reports.</div>
+    </div>
+    <div class="mb-3">
+      <label class="form-label">Base currency (only asked for a new independent entity)</label>
+      <select name="base_currency" class="form-select">
+        <option value="USD">USD — US Dollar</option>
+        <option value="GBP" selected>GBP — British Pound</option>
+        <option value="CNY">CNY — Chinese Yuan</option>
+      </select>
+    </div>
+    <button class="btn btn-primary">Create subsidiary</button>
+  </form>
+</div></div>
+{% endblock %}

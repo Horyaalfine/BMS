@@ -11,7 +11,7 @@ from app.models.masters import (
     Customer, Supplier, Depositor, Shareholder, StockLocation,
 )
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES, ROLE_WAREHOUSE
-from app.services import gl_service
+from app.services import gl_service, subsidiary_service
 from app.services.gl_service import partner_balance
 from app.utils import require_role
 
@@ -644,6 +644,7 @@ def locations():
         require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
         loc = StockLocation(
             company_id=current_user.company_id,
+            subsidiary_id=subsidiary_service.active_subsidiary_id(),
             name=request.form.get("name", "").strip(),
             type=request.form.get("type", StockLocation.WAREHOUSE),
         )
@@ -652,5 +653,6 @@ def locations():
         flash("Location saved.", "success")
         return redirect(url_for("masters.locations"))
 
-    rows = StockLocation.query.filter_by(company_id=current_user.company_id).all()
+    # A warehouse belongs to one subsidiary's books; show this subsidiary's own.
+    rows = StockLocation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).all()
     return render_template("masters/locations.html", rows=rows)

@@ -27,6 +27,12 @@ class Account(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    # The Chart of Accounts is per-subsidiary (each legal entity has its
+    # own books), matching the reference ERP. company_id is kept too, for
+    # tenant-wide queries and indexing, but code uniqueness and lookups
+    # are scoped by subsidiary_id. Nullable only until the backfill
+    # migration sets it on every existing row.
+    subsidiary_id = db.Column(db.Integer, db.ForeignKey("subsidiaries.id"), nullable=True)
     code = db.Column(db.String(20), nullable=False)
     name = db.Column(db.String(150), nullable=False)
     type = db.Column(db.String(20), nullable=False)
@@ -44,7 +50,11 @@ class Account(db.Model):
     )
 
     __table_args__ = (
-        db.UniqueConstraint("company_id", "code", name="uq_account_company_code"),
+        # Scoped by subsidiary, not company: two subsidiaries of the same
+        # tenant are expected to reuse the same account codes (they're
+        # normally cloned from the same chart-of-accounts template), so
+        # code only needs to be unique within one subsidiary's own books.
+        db.UniqueConstraint("subsidiary_id", "code", name="uq_account_subsidiary_code"),
     )
 
     def __repr__(self):

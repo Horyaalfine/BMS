@@ -2290,3 +2290,62 @@ with app.app_context():
 print("68b. Amending a cancelled Landed Cost Voucher replays the same allocation and GL effects OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher)")
+
+# ==================== SUBSIDIARY HIERARCHY: FOUNDATION ====================
+with app.app_context():
+    from app.models.tenant import Subsidiary as _Sub69
+    from app.models.coa import default_chart_of_accounts as _default_coa69, Account as _Account69
+    main_sub69 = _Sub69.query.filter_by(company_id=fourth_id, code="MAIN").first()
+    assert main_sub69 is not None and main_sub69.parent_id is None
+print("69a. Registering a company auto-creates its one root Subsidiary OK")
+
+r = get("/coa/")
+assert r.status_code < 400
+with app.app_context():
+    main_accounts_count = _Account69.query.filter_by(subsidiary_id=main_sub69.id).count()
+    # >= not ==: the startup wizard may have added extra accounts (new
+    # bank accounts, etc.) on top of the seeded default template earlier
+    # in this run -- the point here is that the count is scoped to this
+    # one subsidiary, not that nothing else was ever added to it.
+    assert main_accounts_count >= len(_default_coa69())
+print("69b. Chart of Accounts page scopes to the active (root) subsidiary OK")
+
+r = post("/setup/subsidiaries", {
+    "name": "Branch Two", "code": "BR2", "parent_id": str(main_sub69.id),
+})
+assert b"its own chart of accounts" in r.data.lower(), r.data[:1000]
+with app.app_context():
+    branch2 = _Sub69.query.filter_by(company_id=fourth_id, code="BR2").first()
+    assert branch2 is not None and branch2.parent_id == main_sub69.id
+    assert branch2.base_currency == main_sub69.base_currency  # inherited from parent
+    branch2_accounts = _Account69.query.filter_by(subsidiary_id=branch2.id).order_by(_Account69.code).all()
+    main_account_ids = {a.id for a in _Account69.query.filter_by(subsidiary_id=main_sub69.id).all()}
+    # Cloned chart of accounts: the standard template's codes, as distinct
+    # rows from the (possibly larger, due to manually-added accounts since)
+    # parent subsidiary's own rows.
+    assert sorted(a.code for a in branch2_accounts) == sorted(code for code, *_ in _default_coa69())
+    assert {a.id for a in branch2_accounts}.isdisjoint(main_account_ids)
+    branch2_id = branch2.id
+print("69c. Creating a child subsidiary clones the parent's Chart of Accounts under distinct account rows OK")
+
+r = post("/setup/subsidiaries/switch", {"subsidiary_id": str(branch2_id)})
+assert r.status_code < 400
+r = get("/coa/")
+with app.app_context():
+    assert _Account69.query.filter_by(subsidiary_id=branch2_id).count() == len(list(_default_coa69()))
+# Switching subsidiary changes which chart of accounts /coa/ shows. Code
+# uniqueness is still enforced -- just scoped to this one subsidiary's own
+# books (Branch Two already has its own cloned "1000" from 69c above, so
+# this collides within Branch Two even though Main also has a "1000").
+r = post("/coa/new", {"code": "1000", "name": "Should collide within Branch Two", "type": "asset"})
+assert b"already exists" in r.data.lower()
+r = get("/masters/locations")
+assert b"Branch Two Warehouse" in r.data and b"Main Warehouse" not in r.data
+print("69d. Switching the active subsidiary scopes Chart of Accounts and Stock Locations pages to it, with per-subsidiary code uniqueness OK")
+
+r = post("/setup/subsidiaries/switch", {"subsidiary_id": str(main_sub69.id)})
+r = get("/masters/locations")
+assert b"Main Warehouse" in r.data and b"Branch Two Warehouse" not in r.data
+print("69e. Switching back restores the root subsidiary's own scoped view OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation)")

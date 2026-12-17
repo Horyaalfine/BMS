@@ -48,11 +48,19 @@ def create_app(config_class=Config):
         from flask_login import current_user
         company = None
         default_vat = 0
+        active_subsidiary = None
+        subsidiary_list = []
         if current_user.is_authenticated:
             company = current_user.company
             if company and company.vat_rate is not None:
                 default_vat = company.vat_rate
-        return {"current_company": company, "default_vat": default_vat}
+            from app.services import subsidiary_service
+            active_subsidiary = subsidiary_service.active_subsidiary()
+            subsidiary_list = subsidiary_service.list_subsidiaries(current_user.company_id)
+        return {
+            "current_company": company, "default_vat": default_vat,
+            "current_subsidiary": active_subsidiary, "subsidiary_list": subsidiary_list,
+        }
 
     @app.cli.command("seed-demo")
     def seed_demo():

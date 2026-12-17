@@ -1,4 +1,4 @@
-from app.models.tenant import Company, User  # noqa
+from app.models.tenant import Company, User, Subsidiary  # noqa
 from app.models.coa import Account  # noqa
 from app.models.masters import (  # noqa
     Currency,

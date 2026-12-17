@@ -37,6 +37,56 @@ class Company(db.Model):
         return f"<Company {self.name}>"
 
 
+class Subsidiary(db.Model):
+    """A legal entity / branch within a tenant, with its own Chart of
+    Accounts, currency and books -- matching the reference ERP's Company
+    doctype, which a tenant (Company, above) can hold a whole tree of.
+    Every GL account, warehouse and transaction belongs to exactly one
+    Subsidiary; parent_id links it into a hierarchy so a holding entity's
+    subsidiaries can be reported on individually or rolled up together.
+
+    is_group marks a non-posting node that exists only to group its
+    children in the tree and in consolidated reports (matching ERPNext's
+    "Is Group" company flag) -- nothing should be allowed to post
+    directly against a group subsidiary.
+
+    Every tenant gets exactly one Subsidiary auto-created alongside it
+    (see app/services/bootstrap.py and the backfill migration), so a
+    single-branch business sees no change: there's just one subsidiary,
+    silently, behind every transaction."""
+
+    __tablename__ = "subsidiaries"
+
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
+    parent_id = db.Column(db.Integer, db.ForeignKey("subsidiaries.id"), nullable=True)
+    name = db.Column(db.String(150), nullable=False)
+    code = db.Column(db.String(20), nullable=False)
+    base_currency = db.Column(db.String(3), nullable=False, default="GBP")
+    address_line1 = db.Column(db.String(150))
+    address_line2 = db.Column(db.String(150))
+    address_line3 = db.Column(db.String(150))
+    country = db.Column(db.String(80))
+    phone = db.Column(db.String(50))
+    email = db.Column(db.String(150))
+    financial_year_start_month = db.Column(db.Integer, nullable=False, default=1)
+    vat_rate = db.Column(db.Numeric(5, 2), nullable=False, default=0)
+    is_group = db.Column(db.Boolean, nullable=False, default=False, server_default=db.text("false"))
+    is_active = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    children = db.relationship(
+        "Subsidiary", backref=db.backref("parent", remote_side=[id]), lazy="dynamic"
+    )
+
+    __table_args__ = (
+        db.UniqueConstraint("company_id", "code", name="uq_subsidiary_company_code"),
+    )
+
+    def __repr__(self):
+        return f"<Subsidiary {self.code} {self.name}>"
+
+
 ROLE_ADMIN = "admin"
 ROLE_ACCOUNTS = "accounts"
 ROLE_SALES = "sales"
@@ -56,6 +106,10 @@ class User(UserMixin, db.Model):
     role = db.Column(db.String(20), nullable=False, default=ROLE_ADMIN)
     is_active = db.Column(db.Boolean, default=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    # Which subsidiary this user posts into by default / lands on after
+    # login; can be switched for the session (see subsidiary_service).
+    # Nullable so existing users fall back to the tenant's root subsidiary.
+    default_subsidiary_id = db.Column(db.Integer, db.ForeignKey("subsidiaries.id"), nullable=True)
 
     __table_args__ = (
         db.UniqueConstraint("company_id", "email", name="uq_user_company_email"),
