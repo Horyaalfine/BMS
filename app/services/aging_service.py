@@ -47,14 +47,19 @@ def _bucket_for(days_overdue):
     return AGING_BUCKETS[-1][0]
 
 
-def customer_invoice_aging(company_id, customer_id, as_of=None):
+def customer_invoice_aging(subsidiary_id, customer_id, as_of=None):
     """Return a list of dicts, one per still-open credit Sales Invoice for
     this customer, oldest first: {invoice, outstanding, days_overdue, bucket}.
-    Fully-paid invoices (outstanding <= 0) are left out."""
+    Fully-paid invoices (outstanding <= 0) are left out.
+
+    Scoped by subsidiary_id, not company_id: Customer is a shared master
+    across a tenant's subsidiaries, but the invoice/receipt/return trail
+    being aged here is each subsidiary's own -- a customer's outstanding
+    balance in one subsidiary's books is independent of another's."""
     as_of = as_of or _date.today()
 
     invoices = (
-        SalesInvoice.query.filter_by(company_id=company_id, customer_id=customer_id, is_credit=True)
+        SalesInvoice.query.filter_by(subsidiary_id=subsidiary_id, customer_id=customer_id, is_credit=True)
         .order_by(SalesInvoice.date.asc(), SalesInvoice.id.asc())
         .all()
     )
@@ -64,8 +69,8 @@ def customer_invoice_aging(company_id, customer_id, as_of=None):
     remaining = {inv.id: Decimal(inv.total or 0) for inv in invoices}
     on_account = ZERO
 
-    receipts = Receipt.query.filter_by(company_id=company_id, customer_id=customer_id).all()
-    returns = SalesReturn.query.filter_by(company_id=company_id, customer_id=customer_id).all()
+    receipts = Receipt.query.filter_by(subsidiary_id=subsidiary_id, customer_id=customer_id).all()
+    returns = SalesReturn.query.filter_by(subsidiary_id=subsidiary_id, customer_id=customer_id).all()
 
     for r in receipts:
         amt = Decimal(r.amount or 0)
@@ -112,18 +117,23 @@ def customer_invoice_aging(company_id, customer_id, as_of=None):
     return rows
 
 
-def company_aging_report(company_id, as_of=None):
-    """Aging summary for every customer with an open credit balance:
-    [{customer, rows, buckets: {label: amount}, total}], customers with
-    nothing outstanding are left out. ``buckets`` always has every label
-    in AGING_BUCKETS, zero-filled where there's nothing in it."""
+def company_aging_report(company_id, subsidiary_id, as_of=None):
+    """Aging summary for every customer with an open credit balance *in
+    this one subsidiary's own books*: [{customer, rows, buckets: {label:
+    amount}, total}], customers with nothing outstanding here are left
+    out. ``buckets`` always has every label in AGING_BUCKETS, zero-filled
+    where there's nothing in it.
+
+    Customer itself is still looked up by company_id (it's a shared
+    master across the tenant's subsidiaries), but each customer's own
+    aging is scoped to subsidiary_id."""
     as_of = as_of or _date.today()
     from app.models.masters import Customer
 
     customers = Customer.query.filter_by(company_id=company_id).order_by(Customer.name).all()
     report = []
     for cust in customers:
-        rows = customer_invoice_aging(company_id, cust.id, as_of=as_of)
+        rows = customer_invoice_aging(subsidiary_id, cust.id, as_of=as_of)
         if not rows:
             continue
         buckets = {label: ZERO for label, _, _ in AGING_BUCKETS}

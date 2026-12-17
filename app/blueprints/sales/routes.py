@@ -211,7 +211,7 @@ def invoice_view(invoice_id):
     outstanding = None
     if invoice.is_credit:
         from app.services.aging_service import customer_invoice_aging
-        for row in customer_invoice_aging(current_user.company_id, invoice.customer_id):
+        for row in customer_invoice_aging(invoice.subsidiary_id, invoice.customer_id):
             if row["invoice"].id == invoice.id:
                 outstanding = row
                 break

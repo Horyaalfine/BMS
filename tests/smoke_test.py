@@ -1456,7 +1456,7 @@ r = get("/")
 assert b">Amaano<" in r.data and b">Deposit<" not in r.data
 print("56b. Sidebar nav shows Amaano, not Deposit OK")
 
-r = get(f"/reports/depositor-statement?depositor_id={depositor_id}")
+r = get(f"/reports/depositor-statement?depositor_id={dep48_id}")
 assert b"Amaano Statement" in r.data
 print("56c. Amaano Statement report OK")
 
@@ -2420,4 +2420,39 @@ assert br2_invoice_number.encode() not in r.data, \
     "A Branch Two invoice must not appear in the Sales Invoice list while Main is the active subsidiary"
 print("70b. Sales Invoice list view is scoped to the active subsidiary OK")
 
-print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping)")
+# ==================== SUBSIDIARY HIERARCHY: REPORTS ====================
+# Reports (Customer Statement, AR Aging) must show each subsidiary's own
+# books for a shared Customer, not the tenant's combined picture -- the
+# same safety property as 69f's partner_balance() isolation, but through
+# the report pages a person actually looks at.
+r = post("/setup/subsidiaries/switch", {"subsidiary_id": str(branch2_id)})
+r = get(f"/reports/customer-statement?customer_id={cust5a_id}")
+assert br2_invoice_number.encode() in r.data, \
+    "Branch Two's own Customer Statement for this shared customer must show the Branch Two invoice"
+print("71a. Customer Statement shows a shared customer's activity in the active (Branch Two) subsidiary OK")
+
+r = post("/setup/subsidiaries/switch", {"subsidiary_id": str(main_sub69.id)})
+r = get(f"/reports/customer-statement?customer_id={cust5a_id}")
+assert br2_invoice_number.encode() not in r.data, \
+    "Main's Customer Statement for this shared customer must not show Branch Two's invoice"
+print("71b. Customer Statement correctly excludes another subsidiary's activity for the same shared customer OK")
+
+with app.app_context():
+    from app.services.aging_service import company_aging_report as _company_aging_report71
+    br2_aging = _company_aging_report71(fourth_id, branch2_id)
+    br2_aging_row = next(row for row in br2_aging if row["customer"].id == cust5a_id)
+    br2_invoice_ids = {r["invoice"].id for r in br2_aging_row["rows"]}
+    assert br2_invoice.id in br2_invoice_ids, \
+        "Branch Two's own AR aging must include the credit sale posted while Branch Two was active"
+    assert br2_aging_row["total"] == _D("50.00"), br2_aging_row["total"]
+
+    main_aging = _company_aging_report71(fourth_id, main_sub69.id)
+    main_aging_row = next((row for row in main_aging if row["customer"].id == cust5a_id), None)
+    main_invoice_ids = {r["invoice"].id for r in main_aging_row["rows"]} if main_aging_row else set()
+    assert br2_invoice.id not in main_invoice_ids, \
+        "Main's AR aging must not include a Branch Two invoice for the same shared customer"
+print("71c. AR aging is scoped per subsidiary for a shared customer, not merged across the tenant OK")
+
+r = post("/setup/subsidiaries/switch", {"subsidiary_id": str(main_sub69.id)})
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports)")

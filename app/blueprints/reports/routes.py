@@ -133,11 +133,11 @@ def customer_statement():
     balance = Decimal("0")
     selected = None
     if customer_id:
-        selected = Customer.query.get(customer_id)
+        selected = Customer.query.filter_by(id=customer_id, company_id=current_user.company_id).first_or_404()
         q = (
-            JournalLine.query.join(JournalEntry)
+            JournalLine.query.join(JournalEntry).join(Account, JournalLine.account_id == Account.id)
             .filter(
-                JournalEntry.company_id == current_user.company_id,
+                Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
                 JournalLine.partner_type == "customer",
                 JournalLine.partner_id == customer_id,
             )
@@ -157,9 +157,9 @@ def _customer_statement_data(customer_id):
     lines = []
     balance = Decimal("0")
     q = (
-        JournalLine.query.join(JournalEntry)
+        JournalLine.query.join(JournalEntry).join(Account, JournalLine.account_id == Account.id)
         .filter(
-            JournalEntry.company_id == current_user.company_id,
+            Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
             JournalLine.partner_type == "customer",
             JournalLine.partner_id == customer_id,
         )
@@ -201,7 +201,7 @@ def customer_statement_pdf():
 @login_required
 def aging_receivables():
     from app.services.aging_service import company_aging_report, AGING_BUCKETS
-    report = company_aging_report(current_user.company_id)
+    report = company_aging_report(current_user.company_id, subsidiary_service.active_subsidiary_id())
     bucket_labels = [label for label, _, _ in AGING_BUCKETS]
     grand_totals = {label: Decimal("0") for label in bucket_labels}
     grand_total = Decimal("0")
@@ -224,11 +224,11 @@ def supplier_statement():
     balance = Decimal("0")
     selected = None
     if supplier_id:
-        selected = Supplier.query.get(supplier_id)
+        selected = Supplier.query.filter_by(id=supplier_id, company_id=current_user.company_id).first_or_404()
         q = (
-            JournalLine.query.join(JournalEntry)
+            JournalLine.query.join(JournalEntry).join(Account, JournalLine.account_id == Account.id)
             .filter(
-                JournalEntry.company_id == current_user.company_id,
+                Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
                 JournalLine.partner_type == "supplier",
                 JournalLine.partner_id == supplier_id,
             )
@@ -248,9 +248,9 @@ def _supplier_statement_data(supplier_id):
     lines = []
     balance = Decimal("0")
     q = (
-        JournalLine.query.join(JournalEntry)
+        JournalLine.query.join(JournalEntry).join(Account, JournalLine.account_id == Account.id)
         .filter(
-            JournalEntry.company_id == current_user.company_id,
+            Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
             JournalLine.partner_type == "supplier",
             JournalLine.partner_id == supplier_id,
         )
@@ -297,11 +297,11 @@ def depositor_statement():
     balance = Decimal("0")
     selected = None
     if depositor_id:
-        selected = Depositor.query.get(depositor_id)
+        selected = Depositor.query.filter_by(id=depositor_id, company_id=current_user.company_id).first_or_404()
         q = (
-            JournalLine.query.join(JournalEntry)
+            JournalLine.query.join(JournalEntry).join(Account, JournalLine.account_id == Account.id)
             .filter(
-                JournalEntry.company_id == current_user.company_id,
+                Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
                 JournalLine.partner_type == "depositor",
                 JournalLine.partner_id == depositor_id,
             )
@@ -321,9 +321,9 @@ def _depositor_statement_data(depositor_id):
     lines = []
     balance = Decimal("0")
     q = (
-        JournalLine.query.join(JournalEntry)
+        JournalLine.query.join(JournalEntry).join(Account, JournalLine.account_id == Account.id)
         .filter(
-            JournalEntry.company_id == current_user.company_id,
+            Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
             JournalLine.partner_type == "depositor",
             JournalLine.partner_id == depositor_id,
         )
@@ -370,11 +370,11 @@ def shareholder_statement():
     balance = Decimal("0")
     selected = None
     if shareholder_id:
-        selected = Shareholder.query.get(shareholder_id)
+        selected = Shareholder.query.filter_by(id=shareholder_id, company_id=current_user.company_id).first_or_404()
         q = (
-            JournalLine.query.join(JournalEntry)
+            JournalLine.query.join(JournalEntry).join(Account, JournalLine.account_id == Account.id)
             .filter(
-                JournalEntry.company_id == current_user.company_id,
+                Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
                 JournalLine.partner_type == "shareholder",
                 JournalLine.partner_id == shareholder_id,
             )
@@ -394,9 +394,9 @@ def _shareholder_statement_data(shareholder_id):
     lines = []
     balance = Decimal("0")
     q = (
-        JournalLine.query.join(JournalEntry)
+        JournalLine.query.join(JournalEntry).join(Account, JournalLine.account_id == Account.id)
         .filter(
-            JournalEntry.company_id == current_user.company_id,
+            Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
             JournalLine.partner_type == "shareholder",
             JournalLine.partner_id == shareholder_id,
         )
@@ -470,7 +470,7 @@ def cash_bank():
     balance = Decimal("0")
     selected = None
     if account_id:
-        selected = Account.query.get(account_id)
+        selected = Account.query.filter_by(id=account_id, subsidiary_id=subsidiary_service.active_subsidiary_id()).first_or_404()
         q = (
             JournalLine.query.join(JournalEntry)
             .filter(JournalEntry.company_id == current_user.company_id, JournalLine.account_id == account_id)
