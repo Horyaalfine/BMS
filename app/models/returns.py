@@ -1,6 +1,6 @@
 from datetime import datetime
 from app.extensions import db
-from app.models.sales import POSTED
+from app.models.sales import POSTED, CANCELLED  # noqa: F401 (re-exported for blueprints)
 
 
 class SalesReturn(db.Model):
@@ -22,6 +22,7 @@ class SalesReturn(db.Model):
     total = db.Column(db.Numeric(18, 2), default=0)
     status = db.Column(db.String(20), default=POSTED)
     narration = db.Column(db.String(250))
+    amended_from_id = db.Column(db.Integer, db.ForeignKey("sales_returns.id"), nullable=True)
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id"), nullable=True)
@@ -30,10 +31,15 @@ class SalesReturn(db.Model):
     location = db.relationship("StockLocation")
     original_invoice = db.relationship("SalesInvoice")
     lines = db.relationship("SalesReturnLine", backref="credit_note", cascade="all, delete-orphan")
+    amended_from = db.relationship("SalesReturn", remote_side=[id], foreign_keys=[amended_from_id])
 
     __table_args__ = (
         db.UniqueConstraint("company_id", "number", name="uq_sr_company_number"),
     )
+
+    @property
+    def amended_to(self):
+        return SalesReturn.query.filter_by(amended_from_id=self.id).first()
 
 
 class SalesReturnLine(db.Model):
@@ -70,6 +76,7 @@ class PurchaseReturn(db.Model):
     total = db.Column(db.Numeric(18, 2), default=0)
     status = db.Column(db.String(20), default=POSTED)
     narration = db.Column(db.String(250))
+    amended_from_id = db.Column(db.Integer, db.ForeignKey("purchase_returns.id"), nullable=True)
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id"), nullable=True)
@@ -78,10 +85,15 @@ class PurchaseReturn(db.Model):
     location = db.relationship("StockLocation")
     original_invoice = db.relationship("PurchaseInvoice")
     lines = db.relationship("PurchaseReturnLine", backref="debit_note", cascade="all, delete-orphan")
+    amended_from = db.relationship("PurchaseReturn", remote_side=[id], foreign_keys=[amended_from_id])
 
     __table_args__ = (
         db.UniqueConstraint("company_id", "number", name="uq_pr_company_number"),
     )
+
+    @property
+    def amended_to(self):
+        return PurchaseReturn.query.filter_by(amended_from_id=self.id).first()
 
 
 class PurchaseReturnLine(db.Model):

@@ -49,6 +49,20 @@ def _reverse_purchase_invoice_postings(invoice, reason):
         )
 
 
+def _reverse_purchase_return_postings(debit_note, reason):
+    """Reverse this debit note's GL journal entry and undo its stock-out
+    movement, without touching the row or its lines."""
+    if debit_note.journal_entry_id:
+        entry = JournalEntry.query.get(debit_note.journal_entry_id)
+        if entry and not entry.is_reversed:
+            gl_service.reverse_journal(entry, narration=f"{reason} {debit_note.number}", created_by=current_user.id)
+    for line in debit_note.lines:
+        stock_service.move_stock(
+            debit_note.company_id, line.item_id, debit_note.location_id, "in", "purchase_return_reversal",
+            line.qty, line.unit_cost, source_id=debit_note.id,
+        )
+
+
 def _split_stock_vs_nonstock_value(line_data, fx_rate):
     """Given the same per-line dicts used to build PurchaseInvoiceLine rows
     (each with item_id/qty/cost/amount and a computed landed_unit_cost),
@@ -763,6 +777,110 @@ def return_new():
     return render_template(
         "purchase/return_form.html", suppliers=suppliers, items=items, locations=locations, invoices=invoices
     )
+
+
+@bp.route("/returns/<int:return_id>")
+@login_required
+def return_view(return_id):
+    debit_note = PurchaseReturn.query.filter_by(id=return_id, company_id=current_user.company_id).first_or_404()
+    return render_template("purchase/return_view.html", debit_note=debit_note)
+
+
+@bp.route("/returns/<int:return_id>/cancel", methods=["POST"])
+@login_required
+def return_cancel(return_id):
+    require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
+    debit_note = PurchaseReturn.query.filter_by(id=return_id, company_id=current_user.company_id).first_or_404()
+    if debit_note.status == CANCELLED:
+        flash(f"Purchase return {debit_note.number} is already cancelled.", "warning")
+        return redirect(url_for("purchase.return_view", return_id=debit_note.id))
+
+    _reverse_purchase_return_postings(debit_note, "Cancellation reversal of")
+    debit_note.status = CANCELLED
+    db.session.commit()
+    flash(f"Purchase return {debit_note.number} cancelled. Its ledger and stock effects have been reversed; the return itself is kept for your records.", "success")
+    return redirect(url_for("purchase.return_view", return_id=debit_note.id))
+
+
+@bp.route("/returns/<int:return_id>/amend", methods=["POST"])
+@login_required
+def return_amend(return_id):
+    require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
+    original = PurchaseReturn.query.filter_by(id=return_id, company_id=current_user.company_id).first_or_404()
+    if original.status != CANCELLED:
+        flash("Only a cancelled purchase return can be amended.", "danger")
+        return redirect(url_for("purchase.return_view", return_id=original.id))
+    if original.amended_to is not None:
+        flash(f"Purchase return {original.number} has already been amended (see {original.amended_to.number}).", "warning")
+        return redirect(url_for("purchase.return_view", return_id=original.id))
+
+    new_return = PurchaseReturn(
+        company_id=current_user.company_id,
+        number=next_number(PurchaseReturn, current_user.company_id, "purchase_return"),
+        date=datetime.utcnow().date(),
+        supplier_id=original.supplier_id,
+        purchase_invoice_id=original.purchase_invoice_id,
+        location_id=original.location_id,
+        currency_code=original.currency_code,
+        fx_rate=original.fx_rate,
+        narration=f"Amendment of {original.number}" + (f" — {original.narration}" if original.narration else ""),
+        amended_from_id=original.id,
+        created_by=current_user.id,
+    )
+    db.session.add(new_return)
+    db.session.flush()
+
+    subtotal = Decimal("0")
+    vat_total = Decimal("0")
+    stock_subtotal = Decimal("0")
+    nonstock_subtotal = Decimal("0")
+    for line in original.lines:
+        amount = line.amount
+        subtotal += amount
+        vat_total += amount * (line.vat_rate or 0) / 100
+        item = Item.query.get(line.item_id)
+        if item is not None and not item.maintain_stock:
+            nonstock_subtotal += amount
+        else:
+            stock_subtotal += amount
+        stock_service.move_stock(
+            current_user.company_id, line.item_id, new_return.location_id, "out", "purchase_return",
+            line.qty, line.unit_cost, source_id=new_return.id,
+        )
+        db.session.add(PurchaseReturnLine(
+            return_id=new_return.id, item_id=line.item_id, qty=line.qty, unit_cost=line.unit_cost,
+            vat_rate=line.vat_rate, amount=amount,
+        ))
+
+    total = subtotal + vat_total
+    new_return.subtotal = subtotal
+    new_return.vat_amount = vat_total
+    new_return.total = total
+    new_return.status = POSTED
+
+    supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
+    stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
+    nonstock_acct = Account.query.filter_by(company_id=current_user.company_id, code="5050").first()
+    vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
+
+    lines = [gl_service.dr(supplier_ctrl.id, total, partner_type="supplier", partner_id=new_return.supplier_id, memo=f"Purchase return {new_return.number} (amendment of {original.number})")]
+    if stock_subtotal:
+        lines.append(gl_service.cr(stock_acct.id, stock_subtotal, memo=f"Stock returned {new_return.number} (amendment)"))
+    if nonstock_subtotal:
+        lines.append(gl_service.cr(nonstock_acct.id, nonstock_subtotal, memo=f"Non-stock purchase returned {new_return.number} (amendment)"))
+    if vat_total:
+        lines.append(gl_service.cr(vat_input.id, vat_total, memo=f"VAT reversed {new_return.number} (amendment)"))
+
+    entry = gl_service.post_journal(
+        current_user.company_id, new_return.date, "purchase_return", lines,
+        narration=f"Purchase return {new_return.number} (amendment of {original.number})",
+        source_id=new_return.id, created_by=current_user.id,
+    )
+    new_return.journal_entry_id = entry.id
+
+    db.session.commit()
+    flash(f"Purchase return {original.number} amended as new return {new_return.number}.", "success")
+    return redirect(url_for("purchase.return_view", return_id=new_return.id))
 
 
 # ---------------- Purchase Order ----------------

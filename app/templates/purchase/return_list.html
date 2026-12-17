@@ -7,15 +7,20 @@
 </div>
 <div class="card"><div class="card-body">
 <table class="table table-sm table-hover">
-  <thead><tr><th>No.</th><th>Date</th><th>Supplier</th><th>Against invoice</th><th class="text-end">Total</th></tr></thead>
+  <thead><tr><th>No.</th><th>Date</th><th>Supplier</th><th>Against invoice</th><th>Status</th><th class="text-end">Total</th></tr></thead>
   <tbody>
   {% for r in rows %}
     <tr>
-      <td>{{ r.number }}</td><td>{{ r.date }}</td><td>{{ r.supplier.name }}</td>
+      <td><a href="{{ url_for('purchase.return_view', return_id=r.id) }}">{{ r.number }}</a></td><td>{{ r.date }}</td><td>{{ r.supplier.name }}</td>
       <td>{{ r.original_invoice.number if r.original_invoice else "—" }}</td>
+      <td>
+        {% if r.status == 'cancelled' %}<span class="badge text-bg-danger">Cancelled</span>
+        {% elif r.status == 'posted' %}<span class="badge text-bg-success">Submitted</span>
+        {% else %}<span class="badge text-bg-secondary">Draft</span>{% endif %}
+      </td>
       <td class="text-end">{{ "%.2f"|format(r.total) }}</td>
     </tr>
-  {% else %}<tr><td colspan="5" class="text-secondary">No purchase returns yet.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="6" class="text-secondary">No purchase returns yet.</td></tr>{% endfor %}
   </tbody>
 </table>
 </div></div>

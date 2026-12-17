@@ -1,0 +1,51 @@
+{% extends "shared/base.html" %}
+{% block title %}Sales Return {{ credit_note.number }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center">
+  <h3>Sales Return {{ credit_note.number }}
+    {% if credit_note.status == 'cancelled' %}<span class="badge text-bg-danger">Cancelled</span>
+    {% elif credit_note.status == 'draft' %}<span class="badge text-bg-secondary">Draft</span>
+    {% else %}<span class="badge text-bg-success">Submitted</span>{% endif %}
+  </h3>
+  <div>
+    {% if credit_note.status == 'cancelled' %}
+      {% if credit_note.amended_to %}
+        <a href="{{ url_for('sales.return_view', return_id=credit_note.amended_to.id) }}" class="btn btn-outline-secondary btn-sm">View amendment ({{ credit_note.amended_to.number }})</a>
+      {% else %}
+        <form method="post" action="{{ url_for('sales.return_amend', return_id=credit_note.id) }}" class="d-inline" onsubmit="return confirm('Amend sales return {{ credit_note.number }}? This creates a new return with the same details, ready to correct and re-submit.');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-outline-primary btn-sm">Amend</button>
+        </form>
+      {% endif %}
+    {% else %}
+      <form method="post" action="{{ url_for('sales.return_cancel', return_id=credit_note.id) }}" class="d-inline" onsubmit="return confirm('Cancel sales return {{ credit_note.number }}? Its ledger and stock effects will be reversed. The return is kept, marked Cancelled, and can be amended afterwards.');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-outline-warning btn-sm">Cancel</button>
+      </form>
+    {% endif %}
+    <a href="{{ url_for('sales.return_list') }}" class="btn btn-link">← Back</a>
+  </div>
+</div>
+{% if credit_note.amended_from %}
+  <p class="text-secondary small">Amendment of <a href="{{ url_for('sales.return_view', return_id=credit_note.amended_from.id) }}">{{ credit_note.amended_from.number }}</a></p>
+{% endif %}
+<p class="text-secondary">
+  {{ credit_note.date }} · {{ credit_note.customer.name }} · {{ credit_note.location.name if credit_note.location }}
+  {% if credit_note.original_invoice %} · against invoice {{ credit_note.original_invoice.number }}{% endif %}
+</p>
+<div class="card"><div class="card-body">
+<table class="table table-sm">
+  <thead><tr><th>Code</th><th>Item</th><th class="text-end">Qty</th><th class="text-end">Unit Price</th><th class="text-end">VAT%</th><th class="text-end">Line Total</th></tr></thead>
+  <tbody>
+  {% for l in credit_note.lines %}
+    <tr><td>{{ l.item.code }}</td><td>{{ l.item.name }}</td><td class="text-end">{{ l.qty }}</td><td class="text-end">{{ "%.2f"|format(l.unit_price) }}</td><td class="text-end">{{ l.vat_rate }}</td><td class="text-end">{{ "%.2f"|format(l.amount) }}</td></tr>
+  {% endfor %}
+  </tbody>
+  <tfoot>
+    <tr><th colspan="5" class="text-end">Subtotal</th><th class="text-end">{{ "%.2f"|format(credit_note.subtotal) }}</th></tr>
+    <tr><th colspan="5" class="text-end">VAT</th><th class="text-end">{{ "%.2f"|format(credit_note.vat_amount) }}</th></tr>
+    <tr><th colspan="5" class="text-end fs-6">Grand Total</th><th class="text-end fs-6">{{ "%.2f"|format(credit_note.total) }}</th></tr>
+  </tfoot>
+</table>
+</div></div>
+{% endblock %}

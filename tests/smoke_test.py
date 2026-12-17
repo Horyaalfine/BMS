@@ -1783,3 +1783,71 @@ with app.app_context():
 print("60h. A cash-paid Purchase Invoice (locked by its auto-created Payment) cannot be cancelled until unlinked OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle)")
+
+# 61. Sales Return / Purchase Return: same Cancel -> Amend lifecycle.
+with app.app_context():
+    from app.models.returns import SalesReturn as _SalesReturn61, PurchaseReturn as _PurchaseReturn61
+    stock61_before = _stock5.current_balance(fourth_id, item5_id, loc4_id)
+    sales_acct61 = _Account44.query.filter_by(company_id=fourth_id, code="4000").first()
+    sales_bal61_before = _gl5.account_balance(sales_acct61.id)
+
+r = post("/sales/returns/new", {
+    "customer_id": str(cust5a_id), "location_id": str(loc4_id),
+    "item_id": [str(item5_id)], "qty": ["2"], "unit_price": ["25"], "vat_rate": ["0"],
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    sr61 = _SalesReturn61.query.filter_by(company_id=fourth_id).order_by(_SalesReturn61.id.desc()).first()
+    sr61_id, sr61_number, sr61_total = sr61.id, sr61.number, sr61.total
+
+view61_html = get(f"/sales/returns/{sr61_id}").data.decode()
+assert "Submitted" in view61_html and ">Cancel<" in view61_html
+print("61a. New Sales Return has a view page showing Submitted status with a Cancel action OK")
+
+r = post(f"/sales/returns/{sr61_id}/cancel", {})
+with app.app_context():
+    sr61_after = _SalesReturn61.query.get(sr61_id)
+    assert sr61_after.status == _CANCELLED60
+    assert _stock5.current_balance(fourth_id, item5_id, loc4_id)[0] == stock61_before[0]
+    assert _gl5.account_balance(sales_acct61.id) == sales_bal61_before
+print("61b. Cancelling a Sales Return reverses its GL + stock effects but keeps the (now Cancelled) record OK")
+
+r = post(f"/sales/returns/{sr61_id}/amend", {})
+with app.app_context():
+    new_sr61 = _SalesReturn61.query.filter_by(amended_from_id=sr61_id).first()
+    assert new_sr61 is not None and new_sr61.status == _POSTED60 and new_sr61.total == sr61_total
+    assert _stock5.current_balance(fourth_id, item5_id, loc4_id)[0] == stock61_before[0] + _D("2")
+print("61c. Amending a cancelled Sales Return creates a new linked return, replaying the same lines/GL/stock OK")
+
+with app.app_context():
+    stock_acct61 = _Account44.query.filter_by(company_id=fourth_id, control_type="stock").first()
+    stock_bal61_before = _gl5.account_balance(stock_acct61.id)
+    pstock61_before = _stock5.current_balance(fourth_id, item5_id, loc4_id)
+
+r = post("/purchase/returns/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id),
+    "item_id": [str(item5_id)], "qty": ["3"], "unit_cost": ["10"], "vat_rate": ["0"],
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    pr61 = _PurchaseReturn61.query.filter_by(company_id=fourth_id).order_by(_PurchaseReturn61.id.desc()).first()
+    pr61_id, pr61_total = pr61.id, pr61.total
+
+r = post(f"/purchase/returns/{pr61_id}/cancel", {})
+with app.app_context():
+    pr61_after = _PurchaseReturn61.query.get(pr61_id)
+    assert pr61_after.status == _CANCELLED60
+    assert _stock5.current_balance(fourth_id, item5_id, loc4_id)[0] == pstock61_before[0]
+    assert _gl5.account_balance(stock_acct61.id) == stock_bal61_before
+print("61d. Cancelling a Purchase Return reverses its GL + stock effects but keeps the (now Cancelled) record OK")
+
+r = post(f"/purchase/returns/{pr61_id}/amend", {})
+with app.app_context():
+    new_pr61 = _PurchaseReturn61.query.filter_by(amended_from_id=pr61_id).first()
+    assert new_pr61 is not None and new_pr61.status == _POSTED60 and new_pr61.total == pr61_total
+    assert _stock5.current_balance(fourth_id, item5_id, loc4_id)[0] == pstock61_before[0] - _D("3")
+list61_html = get("/sales/returns").data.decode()
+assert "Cancelled" in list61_html and "Submitted" in list61_html
+print("61e. Amending a cancelled Purchase Return creates a new linked return, replaying the same lines/GL/stock OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns)")

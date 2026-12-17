@@ -64,6 +64,20 @@ def _original_header_debit_account_id(invoice):
     return None
 
 
+def _reverse_sales_return_postings(credit_note, reason):
+    """Reverse this credit note's GL journal entry and undo its stock-in
+    movement, without touching the row or its lines."""
+    if credit_note.journal_entry_id:
+        entry = JournalEntry.query.get(credit_note.journal_entry_id)
+        if entry and not entry.is_reversed:
+            gl_service.reverse_journal(entry, narration=f"{reason} {credit_note.number}", created_by=current_user.id)
+    for line in credit_note.lines:
+        stock_service.move_stock(
+            credit_note.company_id, line.item_id, credit_note.location_id, "out", "sales_return_reversal",
+            line.qty, line.unit_cost, source_id=credit_note.id,
+        )
+
+
 # ---------------- Sales Invoice ----------------
 @bp.route("/invoices")
 @login_required
@@ -633,6 +647,104 @@ def return_new():
     return render_template(
         "sales/return_form.html", customers=customers, items=items, locations=locations, invoices=invoices
     )
+
+
+@bp.route("/returns/<int:return_id>")
+@login_required
+def return_view(return_id):
+    credit_note = SalesReturn.query.filter_by(id=return_id, company_id=current_user.company_id).first_or_404()
+    return render_template("sales/return_view.html", credit_note=credit_note)
+
+
+@bp.route("/returns/<int:return_id>/cancel", methods=["POST"])
+@login_required
+def return_cancel(return_id):
+    require_role(ROLE_ADMIN, ROLE_SALES, ROLE_ACCOUNTS)
+    credit_note = SalesReturn.query.filter_by(id=return_id, company_id=current_user.company_id).first_or_404()
+    if credit_note.status == CANCELLED:
+        flash(f"Sales return {credit_note.number} is already cancelled.", "warning")
+        return redirect(url_for("sales.return_view", return_id=credit_note.id))
+
+    _reverse_sales_return_postings(credit_note, "Cancellation reversal of")
+    credit_note.status = CANCELLED
+    db.session.commit()
+    flash(f"Sales return {credit_note.number} cancelled. Its ledger and stock effects have been reversed; the return itself is kept for your records.", "success")
+    return redirect(url_for("sales.return_view", return_id=credit_note.id))
+
+
+@bp.route("/returns/<int:return_id>/amend", methods=["POST"])
+@login_required
+def return_amend(return_id):
+    require_role(ROLE_ADMIN, ROLE_SALES, ROLE_ACCOUNTS)
+    original = SalesReturn.query.filter_by(id=return_id, company_id=current_user.company_id).first_or_404()
+    if original.status != CANCELLED:
+        flash("Only a cancelled sales return can be amended.", "danger")
+        return redirect(url_for("sales.return_view", return_id=original.id))
+    if original.amended_to is not None:
+        flash(f"Sales return {original.number} has already been amended (see {original.amended_to.number}).", "warning")
+        return redirect(url_for("sales.return_view", return_id=original.id))
+
+    new_return = SalesReturn(
+        company_id=current_user.company_id,
+        number=next_number(SalesReturn, current_user.company_id, "sales_return"),
+        date=datetime.utcnow().date(),
+        customer_id=original.customer_id,
+        sales_invoice_id=original.sales_invoice_id,
+        location_id=original.location_id,
+        narration=f"Amendment of {original.number}" + (f" — {original.narration}" if original.narration else ""),
+        amended_from_id=original.id,
+        created_by=current_user.id,
+    )
+    db.session.add(new_return)
+    db.session.flush()
+
+    subtotal = Decimal("0")
+    vat_total = Decimal("0")
+    cogs_total = Decimal("0")
+    for line in original.lines:
+        stock_entry = stock_service.move_stock(
+            current_user.company_id, line.item_id, new_return.location_id, "in", "sales_return",
+            line.qty, line.unit_cost, source_id=new_return.id,
+        )
+        if stock_entry:
+            cogs_total += stock_entry.value
+        db.session.add(SalesReturnLine(
+            return_id=new_return.id, item_id=line.item_id, qty=line.qty, unit_price=line.unit_price,
+            unit_cost=line.unit_cost, vat_rate=line.vat_rate, amount=line.amount,
+        ))
+        subtotal += line.amount
+        vat_total += line.amount * (line.vat_rate or 0) / 100
+
+    total = subtotal + vat_total
+    new_return.subtotal = subtotal
+    new_return.vat_amount = vat_total
+    new_return.total = total
+    new_return.status = POSTED
+
+    customer_ctrl = _control_account(CONTROL_CUSTOMER)
+    sales_acct = Account.query.filter_by(company_id=current_user.company_id, code="4000").first()
+    vat_output = Account.query.filter_by(company_id=current_user.company_id, code="2200").first()
+    cogs_acct = Account.query.filter_by(company_id=current_user.company_id, code="5000").first()
+    stock_acct = _control_account(CONTROL_STOCK)
+
+    lines = [gl_service.dr(sales_acct.id, subtotal, memo=f"Sales return {new_return.number} (amendment of {original.number})")]
+    if vat_total:
+        lines.append(gl_service.dr(vat_output.id, vat_total, memo=f"VAT reversed {new_return.number} (amendment)"))
+    lines.append(gl_service.cr(customer_ctrl.id, total, partner_type="customer", partner_id=new_return.customer_id, memo=f"Sales return {new_return.number} (amendment of {original.number})"))
+    if cogs_total:
+        lines.append(gl_service.dr(stock_acct.id, cogs_total, memo=f"Stock returned {new_return.number} (amendment)"))
+        lines.append(gl_service.cr(cogs_acct.id, cogs_total, memo=f"COGS reversed {new_return.number} (amendment)"))
+
+    entry = gl_service.post_journal(
+        current_user.company_id, new_return.date, "sales_return", lines,
+        narration=f"Sales return {new_return.number} (amendment of {original.number})",
+        source_id=new_return.id, created_by=current_user.id,
+    )
+    new_return.journal_entry_id = entry.id
+
+    db.session.commit()
+    flash(f"Sales return {original.number} amended as new return {new_return.number}.", "success")
+    return redirect(url_for("sales.return_view", return_id=new_return.id))
 
 
 # ---------------- Proforma Invoice ----------------
