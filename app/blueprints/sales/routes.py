@@ -24,11 +24,13 @@ def _control_account(control_type):
 
 
 def _sales_invoice_in_use(invoice_id):
-    """True if a Receipt or Sales Return already references this invoice —
-    in that case it can no longer be safely edited/deleted."""
+    """True if a (not-cancelled) Receipt or Sales Return already
+    references this invoice — in that case it can no longer be safely
+    edited/deleted. A cancelled one no longer counts: its effects have
+    already been reversed, so it doesn't lock the invoice."""
     return (
-        Receipt.query.filter_by(invoice_id=invoice_id).first() is not None
-        or SalesReturn.query.filter_by(sales_invoice_id=invoice_id).first() is not None
+        Receipt.query.filter_by(invoice_id=invoice_id).filter(Receipt.status != CANCELLED).first() is not None
+        or SalesReturn.query.filter_by(sales_invoice_id=invoice_id).filter(SalesReturn.status != CANCELLED).first() is not None
     )
 
 
@@ -513,6 +515,69 @@ def receipt_new():
 def receipt_view(receipt_id):
     receipt = Receipt.query.filter_by(id=receipt_id, company_id=current_user.company_id).first_or_404()
     return render_template("sales/receipt_view.html", receipt=receipt)
+
+
+@bp.route("/receipts/<int:receipt_id>/cancel", methods=["POST"])
+@login_required
+def receipt_cancel(receipt_id):
+    require_role(ROLE_ADMIN, ROLE_SALES, ROLE_ACCOUNTS)
+    receipt = Receipt.query.filter_by(id=receipt_id, company_id=current_user.company_id).first_or_404()
+    if receipt.status == CANCELLED:
+        flash(f"Receipt {receipt.number} is already cancelled.", "warning")
+        return redirect(url_for("sales.receipt_view", receipt_id=receipt.id))
+
+    if receipt.journal_entry_id:
+        entry = JournalEntry.query.get(receipt.journal_entry_id)
+        if entry and not entry.is_reversed:
+            gl_service.reverse_journal(entry, narration=f"Cancellation reversal of {receipt.number}", created_by=current_user.id)
+    receipt.status = CANCELLED
+    db.session.commit()
+    flash(f"Receipt {receipt.number} cancelled. Its ledger effect has been reversed; the receipt itself is kept for your records.", "success")
+    return redirect(url_for("sales.receipt_view", receipt_id=receipt.id))
+
+
+@bp.route("/receipts/<int:receipt_id>/amend", methods=["POST"])
+@login_required
+def receipt_amend(receipt_id):
+    require_role(ROLE_ADMIN, ROLE_SALES, ROLE_ACCOUNTS)
+    original = Receipt.query.filter_by(id=receipt_id, company_id=current_user.company_id).first_or_404()
+    if original.status != CANCELLED:
+        flash("Only a cancelled receipt can be amended.", "danger")
+        return redirect(url_for("sales.receipt_view", receipt_id=original.id))
+    if original.amended_to is not None:
+        flash(f"Receipt {original.number} has already been amended (see {original.amended_to.number}).", "warning")
+        return redirect(url_for("sales.receipt_view", receipt_id=original.id))
+
+    new_receipt = Receipt(
+        company_id=current_user.company_id,
+        number=next_number(Receipt, current_user.company_id, "receipt"),
+        date=datetime.utcnow().date(),
+        customer_id=original.customer_id,
+        deposit_account_id=original.deposit_account_id,
+        invoice_id=original.invoice_id,
+        amount=original.amount,
+        narration=f"Amendment of {original.number}" + (f" — {original.narration}" if original.narration else ""),
+        amended_from_id=original.id,
+        created_by=current_user.id,
+    )
+    db.session.add(new_receipt)
+    db.session.flush()
+
+    customer_ctrl = _control_account(CONTROL_CUSTOMER)
+    lines = [
+        gl_service.dr(new_receipt.deposit_account_id, new_receipt.amount, memo=f"Receipt {new_receipt.number} (amendment of {original.number})"),
+        gl_service.cr(customer_ctrl.id, new_receipt.amount, partner_type="customer", partner_id=new_receipt.customer_id, memo=f"Receipt {new_receipt.number} (amendment of {original.number})"),
+    ]
+    entry = gl_service.post_journal(
+        current_user.company_id, new_receipt.date, "receipt", lines,
+        narration=f"Receipt {new_receipt.number} (amendment of {original.number})",
+        source_id=new_receipt.id, created_by=current_user.id,
+    )
+    new_receipt.journal_entry_id = entry.id
+
+    db.session.commit()
+    flash(f"Receipt {original.number} amended as new receipt {new_receipt.number}.", "success")
+    return redirect(url_for("sales.receipt_view", receipt_id=new_receipt.id))
 
 
 @bp.route("/receipts/<int:receipt_id>/print")

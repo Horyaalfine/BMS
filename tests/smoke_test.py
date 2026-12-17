@@ -1851,3 +1851,90 @@ assert "Cancelled" in list61_html and "Submitted" in list61_html
 print("61e. Amending a cancelled Purchase Return creates a new linked return, replaying the same lines/GL/stock OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns)")
+
+# 62. Receipt / Payment: Cancel -> Amend, and cancelling one unlocks the
+#     invoice it was against (since a cancelled Receipt/Payment no longer
+#     counts as "in use").
+with app.app_context():
+    from app.models.sales import Receipt as _Receipt5
+    from app.models.purchase import Payment as _Payment5
+    cust5a_bal62_before = _gl5.partner_balance(fourth_id, "customer", cust5a_id)
+
+r = post("/sales/invoices/new", {
+    "customer_id": str(cust5a_id), "location_id": str(loc4_id), "is_credit": "on", "payment_terms_days": "14",
+    "item_id": [str(item5_id)], "qty": ["1"], "unit_price": ["25"], "vat_rate": ["0"],
+})
+with app.app_context():
+    si62 = _SalesInvoice5.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice5.id.desc()).first()
+    si62_id = si62.id
+
+r = post("/sales/receipts/new", {
+    "customer_id": str(cust5a_id), "deposit_account_id": str(bank4_id), "amount": "10", "invoice_id": str(si62_id),
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    rc62 = _Receipt5.query.filter_by(company_id=fourth_id).order_by(_Receipt5.id.desc()).first()
+    rc62_id, rc62_number = rc62.id, rc62.number
+
+locked62 = get(f"/sales/invoices/{si62_id}").data.decode()
+assert ">Cancel<" not in locked62 and "Locked" in locked62
+print("62a. A Sales Invoice with a Receipt against it is locked (consistent with pre-existing Edit/Delete lock) OK")
+
+r = post(f"/sales/receipts/{rc62_id}/cancel", {})
+with app.app_context():
+    rc62_after = _Receipt5.query.get(rc62_id)
+    assert rc62_after.status == _CANCELLED60
+    assert _gl5.partner_balance(fourth_id, "customer", cust5a_id) == cust5a_bal62_before + si62.total  # receipt reversed, only the invoice remains owed
+unlocked62 = get(f"/sales/invoices/{si62_id}").data.decode()
+assert ">Cancel<" in unlocked62
+print("62b. Cancelling that Receipt reverses its GL effect and unlocks the invoice again OK")
+
+r = post(f"/sales/receipts/{rc62_id}/amend", {})
+with app.app_context():
+    new_rc62 = _Receipt5.query.filter_by(amended_from_id=rc62_id).first()
+    assert new_rc62 is not None and new_rc62.status == _POSTED60 and new_rc62.amount == _D("10")
+relocked62 = get(f"/sales/invoices/{si62_id}").data.decode()
+assert ">Cancel<" not in relocked62  # the new (amended) receipt re-locks the invoice
+print("62c. Amending a cancelled Receipt creates a new linked receipt, replaying the same GL effect OK")
+
+# --- same for Payment, using the supplier side ---
+with app.app_context():
+    sup5a_bal62_before = _gl5.partner_balance(fourth_id, "supplier", sup5a_id)
+
+r = post("/purchase/invoices/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "item_id": [str(item5_id)], "qty": ["1"], "unit_cost": ["10"], "vat_rate": ["0"],
+})
+with app.app_context():
+    pi62 = _PurchaseInvoice5.query.filter_by(company_id=fourth_id).order_by(_PurchaseInvoice5.id.desc()).first()
+    pi62_id = pi62.id
+
+r = post("/purchase/payments/new", {
+    "supplier_id": str(sup5a_id), "paid_from_account_id": str(bank4_id), "amount": "4", "invoice_id": str(pi62_id),
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    pay62 = _Payment5.query.filter_by(company_id=fourth_id).order_by(_Payment5.id.desc()).first()
+    pay62_id = pay62.id
+
+locked_pi62 = get(f"/purchase/invoices/{pi62_id}").data.decode()
+assert ">Cancel<" not in locked_pi62 and "Locked" in locked_pi62
+print("62d. A Purchase Invoice with a Payment against it is locked OK")
+
+r = post(f"/purchase/payments/{pay62_id}/cancel", {})
+with app.app_context():
+    assert _Payment5.query.get(pay62_id).status == _CANCELLED60
+    assert _gl5.partner_balance(fourth_id, "supplier", sup5a_id) == sup5a_bal62_before - pi62.total
+unlocked_pi62 = get(f"/purchase/invoices/{pi62_id}").data.decode()
+assert ">Cancel<" in unlocked_pi62
+print("62e. Cancelling that Payment reverses its GL effect and unlocks the invoice again OK")
+
+r = post(f"/purchase/payments/{pay62_id}/amend", {})
+with app.app_context():
+    new_pay62 = _Payment5.query.filter_by(amended_from_id=pay62_id).first()
+    assert new_pay62 is not None and new_pay62.status == _POSTED60 and new_pay62.amount == _D("4")
+relocked_pi62 = get(f"/purchase/invoices/{pi62_id}").data.decode()
+assert ">Cancel<" not in relocked_pi62
+print("62f. Amending a cancelled Payment creates a new linked payment, replaying the same GL effect OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment)")

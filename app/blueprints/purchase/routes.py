@@ -25,11 +25,13 @@ bp = Blueprint("purchase", __name__)
 
 
 def _purchase_invoice_in_use(invoice_id):
-    """True if a Payment or Purchase Return already references this
-    invoice — in that case it can no longer be safely edited/deleted."""
+    """True if a (not-cancelled) Payment or Purchase Return already
+    references this invoice — in that case it can no longer be safely
+    edited/deleted. A cancelled one no longer counts: its effects have
+    already been reversed, so it doesn't lock the invoice."""
     return (
-        Payment.query.filter_by(invoice_id=invoice_id).first() is not None
-        or PurchaseReturn.query.filter_by(purchase_invoice_id=invoice_id).first() is not None
+        Payment.query.filter_by(invoice_id=invoice_id).filter(Payment.status != CANCELLED).first() is not None
+        or PurchaseReturn.query.filter_by(purchase_invoice_id=invoice_id).filter(PurchaseReturn.status != CANCELLED).first() is not None
     )
 
 
@@ -645,6 +647,48 @@ def payment_new():
 def payment_view(payment_id):
     payment = Payment.query.filter_by(id=payment_id, company_id=current_user.company_id).first_or_404()
     return render_template("purchase/payment_view.html", payment=payment)
+
+
+@bp.route("/payments/<int:payment_id>/cancel", methods=["POST"])
+@login_required
+def payment_cancel(payment_id):
+    require_role(ROLE_ADMIN, ROLE_ACCOUNTS)
+    payment = Payment.query.filter_by(id=payment_id, company_id=current_user.company_id).first_or_404()
+    if payment.status == CANCELLED:
+        flash(f"Payment {payment.number} is already cancelled.", "warning")
+        return redirect(url_for("purchase.payment_view", payment_id=payment.id))
+
+    if payment.journal_entry_id:
+        entry = JournalEntry.query.get(payment.journal_entry_id)
+        if entry and not entry.is_reversed:
+            gl_service.reverse_journal(entry, narration=f"Cancellation reversal of {payment.number}", created_by=current_user.id)
+    payment.status = CANCELLED
+    db.session.commit()
+    flash(f"Payment {payment.number} cancelled. Its ledger effect has been reversed; the payment itself is kept for your records.", "success")
+    return redirect(url_for("purchase.payment_view", payment_id=payment.id))
+
+
+@bp.route("/payments/<int:payment_id>/amend", methods=["POST"])
+@login_required
+def payment_amend(payment_id):
+    require_role(ROLE_ADMIN, ROLE_ACCOUNTS)
+    original = Payment.query.filter_by(id=payment_id, company_id=current_user.company_id).first_or_404()
+    if original.status != CANCELLED:
+        flash("Only a cancelled payment can be amended.", "danger")
+        return redirect(url_for("purchase.payment_view", payment_id=original.id))
+    if original.amended_to is not None:
+        flash(f"Payment {original.number} has already been amended (see {original.amended_to.number}).", "warning")
+        return redirect(url_for("purchase.payment_view", payment_id=original.id))
+
+    new_payment = _post_supplier_payment(
+        current_user.company_id, original.supplier_id, original.paid_from_account_id, original.amount,
+        original.invoice_id, f"Amendment of {original.number}" + (f" — {original.narration}" if original.narration else ""),
+        current_user.id,
+    )
+    new_payment.amended_from_id = original.id
+    db.session.commit()
+    flash(f"Payment {original.number} amended as new payment {new_payment.number}.", "success")
+    return redirect(url_for("purchase.payment_view", payment_id=new_payment.id))
 
 
 @bp.route("/payments/<int:payment_id>/print")

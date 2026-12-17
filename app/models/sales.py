@@ -89,6 +89,7 @@ class Receipt(db.Model):
     amount = db.Column(db.Numeric(18, 2), nullable=False, default=0)
     narration = db.Column(db.String(250))
     status = db.Column(db.String(20), default=POSTED)
+    amended_from_id = db.Column(db.Integer, db.ForeignKey("receipts.id"), nullable=True)
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id"), nullable=True)
@@ -96,6 +97,11 @@ class Receipt(db.Model):
     customer = db.relationship("Customer")
     deposit_account = db.relationship("Account")
     invoice = db.relationship("SalesInvoice")
+    amended_from = db.relationship("Receipt", remote_side=[id], foreign_keys=[amended_from_id])
+
+    @property
+    def amended_to(self):
+        return Receipt.query.filter_by(amended_from_id=self.id).first()
 
     __table_args__ = (
         db.UniqueConstraint("company_id", "number", name="uq_receipt_company_number"),

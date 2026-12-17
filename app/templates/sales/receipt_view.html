@@ -2,12 +2,33 @@
 {% block title %}Receipt {{ receipt.number }}{% endblock %}
 {% block content %}
 <div class="d-flex justify-content-between align-items-center">
-  <h3>Receipt {{ receipt.number }}</h3>
+  <h3>Receipt {{ receipt.number }}
+    {% if receipt.status == 'cancelled' %}<span class="badge text-bg-danger">Cancelled</span>
+    {% else %}<span class="badge text-bg-success">Submitted</span>{% endif %}
+  </h3>
   <div>
-    <a href="{{ url_for('sales.receipt_print', receipt_id=receipt.id) }}" class="btn btn-outline-secondary btn-sm">🖨️ Print / Export PDF</a>
+    {% if receipt.status == 'cancelled' %}
+      {% if receipt.amended_to %}
+        <a href="{{ url_for('sales.receipt_view', receipt_id=receipt.amended_to.id) }}" class="btn btn-outline-secondary btn-sm">View amendment ({{ receipt.amended_to.number }})</a>
+      {% else %}
+        <form method="post" action="{{ url_for('sales.receipt_amend', receipt_id=receipt.id) }}" class="d-inline" onsubmit="return confirm('Amend receipt {{ receipt.number }}? This creates a new receipt with the same details, ready to correct and re-submit.');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-outline-primary btn-sm">Amend</button>
+        </form>
+      {% endif %}
+    {% else %}
+      <a href="{{ url_for('sales.receipt_print', receipt_id=receipt.id) }}" class="btn btn-outline-secondary btn-sm">🖨️ Print / Export PDF</a>
+      <form method="post" action="{{ url_for('sales.receipt_cancel', receipt_id=receipt.id) }}" class="d-inline" onsubmit="return confirm('Cancel receipt {{ receipt.number }}? Its ledger effect will be reversed. The receipt is kept, marked Cancelled, and can be amended afterwards.');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-outline-warning btn-sm">Cancel</button>
+      </form>
+    {% endif %}
     <a href="{{ url_for('sales.receipt_list') }}" class="btn btn-link">← Back</a>
   </div>
 </div>
+{% if receipt.amended_from %}
+  <p class="text-secondary small">Amendment of <a href="{{ url_for('sales.receipt_view', receipt_id=receipt.amended_from.id) }}">{{ receipt.amended_from.number }}</a></p>
+{% endif %}
 <div class="card mt-3"><div class="card-body">
   <table class="table table-sm">
     <tr><th style="width:200px">Date</th><td>{{ receipt.date }}</td></tr>

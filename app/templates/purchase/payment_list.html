@@ -7,11 +7,13 @@
 </div>
 <div class="card"><div class="card-body">
 <table class="table table-sm table-hover">
-  <thead><tr><th>No.</th><th>Date</th><th>Supplier</th><th>Paid from</th><th class="text-end">Amount</th></tr></thead>
+  <thead><tr><th>No.</th><th>Date</th><th>Supplier</th><th>Paid from</th><th>Status</th><th class="text-end">Amount</th></tr></thead>
   <tbody>
   {% for p in rows %}
-    <tr><td><a href="{{ url_for('purchase.payment_view', payment_id=p.id) }}">{{ p.number }}</a></td><td>{{ p.date }}</td><td>{{ p.supplier.name }}</td><td>{{ p.paid_from_account.name }}</td><td class="text-end">{{ "%.2f"|format(p.amount) }}</td></tr>
-  {% else %}<tr><td colspan="5" class="text-secondary">No payments yet.</td></tr>{% endfor %}
+    <tr><td><a href="{{ url_for('purchase.payment_view', payment_id=p.id) }}">{{ p.number }}</a></td><td>{{ p.date }}</td><td>{{ p.supplier.name }}</td><td>{{ p.paid_from_account.name }}</td>
+      <td>{% if p.status == 'cancelled' %}<span class="badge text-bg-danger">Cancelled</span>{% else %}<span class="badge text-bg-success">Submitted</span>{% endif %}</td>
+      <td class="text-end">{{ "%.2f"|format(p.amount) }}</td></tr>
+  {% else %}<tr><td colspan="6" class="text-secondary">No payments yet.</td></tr>{% endfor %}
   </tbody>
 </table>
 </div></div>
