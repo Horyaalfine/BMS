@@ -53,7 +53,7 @@
       <label class="form-label">Purchase Type</label>
       <select name="purchase_type" class="form-select">
         <option value="local" {{ "selected" if (invoice.purchase_type if invoice else "local") == "local" }}>Local</option>
-        <option value="import" {{ "selected" if invoice and invoice.purchase_type == "import" }}>Import</option>
+        <option value="import" {{ "selected" if invoice and invoice.purchase_type == "import" }}>International</option>
       </select>
     </div>
     <div class="col-md-2">

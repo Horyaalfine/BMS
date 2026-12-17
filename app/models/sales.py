@@ -21,6 +21,9 @@ class SalesInvoice(db.Model):
     fx_rate = db.Column(db.Numeric(18, 6), nullable=False, default=1)
     is_credit = db.Column(db.Boolean, default=False)  # on invoice (true) vs cash sale (false)
     payment_terms_days = db.Column(db.Integer, nullable=False, default=0, server_default=db.text("0"))
+    sales_person_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    customer_po = db.Column(db.String(60))  # the customer's own purchase-order number, if they gave one
+    ref_no = db.Column(db.String(60))  # free-text reference (delivery note, project code, etc.)
     subtotal = db.Column(db.Numeric(18, 2), default=0)
     vat_amount = db.Column(db.Numeric(18, 2), default=0)
     total = db.Column(db.Numeric(18, 2), default=0)
@@ -33,6 +36,7 @@ class SalesInvoice(db.Model):
 
     customer = db.relationship("Customer")
     location = db.relationship("StockLocation")
+    sales_person = db.relationship("User", foreign_keys=[sales_person_id])
     lines = db.relationship("SalesInvoiceLine", backref="invoice", cascade="all, delete-orphan")
     amended_from = db.relationship("SalesInvoice", remote_side=[id], foreign_keys=[amended_from_id])
 

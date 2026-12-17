@@ -11,7 +11,7 @@ from app.models.masters import Customer, Item, StockLocation
 from app.models.sales import SalesInvoice, SalesInvoiceLine, POSTED
 from app.models.pipeline import Quotation, QuotationLine, SalesOrder, SalesOrderLine, OPEN, CONVERTED, CANCELLED
 from app.models.tax import SALES as TAX_SALES
-from app.models.tenant import ROLE_ADMIN, ROLE_SALES
+from app.models.tenant import ROLE_ADMIN, ROLE_SALES, User
 from app.services import gl_service, stock_service, subsidiary_service, tax_service
 from app.services.numbering import next_number
 from app.utils import require_role, roles_required
@@ -169,12 +169,14 @@ def order_new():
     customers = Customer.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(Customer.name).all()
     items = Item.query.filter_by(company_id=current_user.company_id, is_active=True, has_variants=False).order_by(Item.name).all()
     tax_templates = tax_service.active_templates(current_user.company_id, TAX_SALES)
+    sales_users = User.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(User.name).all()
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_SALES)
         customer_id = int(request.form["customer_id"])
         delivery_date = request.form.get("delivery_date") or None
         header_tax_template = tax_service.get_template(request.form.get("header_tax_template_id"), current_user.company_id)
+        sales_person_id = request.form.get("sales_person_id") or None
         item_ids = request.form.getlist("item_id")
         qtys = request.form.getlist("qty")
         prices = request.form.getlist("unit_price")
@@ -193,6 +195,9 @@ def order_new():
             customer_id=customer_id,
             delivery_date=datetime.strptime(delivery_date, "%Y-%m-%d").date() if delivery_date else None,
             tax_template_id=header_tax_template.id if header_tax_template else None,
+            sales_person_id=int(sales_person_id) if sales_person_id else None,
+            customer_po=request.form.get("customer_po") or None,
+            ref_no=request.form.get("ref_no") or None,
             narration=request.form.get("narration"),
             created_by=current_user.id,
         )
@@ -227,7 +232,7 @@ def order_new():
         flash(f"Sales order {order.number} saved.", "success")
         return redirect(url_for("pipeline.order_view", order_id=order.id))
 
-    return render_template("pipeline/order_form.html", customers=customers, items=items, tax_templates=tax_templates)
+    return render_template("pipeline/order_form.html", customers=customers, items=items, tax_templates=tax_templates, sales_users=sales_users)
 
 
 @bp.route("/orders/<int:order_id>")
@@ -269,6 +274,9 @@ def order_to_invoice(order_id):
         location_id=location_id,
         is_credit=is_credit,
         tax_template_id=order.tax_template_id,
+        sales_person_id=order.sales_person_id,
+        customer_po=order.customer_po,
+        ref_no=order.ref_no,
         narration=f"From sales order {order.number}",
         created_by=current_user.id,
     )

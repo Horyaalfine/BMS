@@ -41,7 +41,7 @@
 {% endif %}
 <p class="text-secondary">
   {{ invoice.date }} · {{ invoice.supplier.name }} · {{ invoice.currency_code }} @ {{ invoice.fx_rate }} · ref: {{ invoice.supplier_ref or "—" }}
-  · {{ "Import" if invoice.purchase_type == "import" else "Local" }} purchase
+  · {{ "International" if invoice.purchase_type == "import" else "Local" }} purchase
   · Due {{ invoice.due_date }}{% if invoice.days_overdue > 0 %} <span class="text-danger">({{ invoice.days_overdue }} days overdue)</span>{% endif %}
 </p>
 {% if invoice.narration %}<p>{{ invoice.narration }}</p>{% endif %}

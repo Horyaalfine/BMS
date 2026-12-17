@@ -51,6 +51,11 @@
     {% endif %}
   {% endif %}
 </p>
+<p class="text-secondary small">
+  {% if invoice.sales_person %}Sales Person: {{ invoice.sales_person.name }}{% endif %}
+  {% if invoice.customer_po %}{{ ' · ' if invoice.sales_person }}Customer PO: {{ invoice.customer_po }}{% endif %}
+  {% if invoice.ref_no %}{{ ' · ' if invoice.sales_person or invoice.customer_po }}Ref: {{ invoice.ref_no }}{% endif %}
+</p>
 <div class="card"><div class="card-body">
 <table class="table table-sm">
   <thead><tr><th>Code</th><th>Item</th><th class="text-end">Qty</th><th class="text-end">Unit Price</th><th class="text-end">VAT%</th><th class="text-end">Line Total</th></tr></thead>

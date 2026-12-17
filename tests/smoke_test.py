@@ -1654,7 +1654,7 @@ with app.app_context():
     assert pinv59.payment_terms_days == 45
     assert pinv59.due_date == pinv59.date + __import__("datetime").timedelta(days=45)
 view59_html = get(f"/purchase/invoices/{pinv59.id}").data.decode()
-assert "Import purchase" in view59_html and "Due " in view59_html
+assert "International purchase" in view59_html and "Due " in view59_html
 print("59c. Purchase Type and payment-terms Due Date save and display correctly OK")
 
 # Real PO No. linkage on the list (not a stand-in field)
@@ -3079,4 +3079,68 @@ with app.app_context():
     assert pinv32_check79.lines[0].tax_template_id is None
 print("79d. A pre-existing Purchase Order -> Invoice conversion with no Tax Template selected still falls back to raw vat_rate (legacy path) end to end OK")
 
-print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return + Tax Templates wired into Purchase Return + Tax Templates wired into Quotation/Sales Order + Tax Templates wired into Proforma Invoice + Tax Templates wired into Purchase Order -- all eight document types now wired)")
+# ==================== SALES PERSON / CUSTOMER PO / REF NO ====================
+# Small reference-system parity items: a Sales Invoice/Sales Order can now
+# record who made the sale, the customer's own PO number, and a free-text
+# reference, and both carry forward correctly (Order -> Invoice conversion,
+# and Invoice amend).
+with app.app_context():
+    from app.models.tenant import User as _User80
+    salesperson80 = _User80.query.filter_by(company_id=fourth_id).order_by(_User80.id).first()
+    salesperson80_id = salesperson80.id
+    salesperson80_name = salesperson80.name
+
+r = post("/sales/invoices/new", {
+    "customer_id": str(cust4_id), "location_id": str(loc4_id), "is_credit": "on",
+    "item_id": [str(item4_id)], "qty": ["1"], "unit_price": ["25.00"], "vat_rate": ["0"],
+    "sales_person_id": str(salesperson80_id), "customer_po": "PO-9981", "ref_no": "REF-123",
+})
+assert b"posted" in r.data
+with app.app_context():
+    inv80a = _SalesInvoice73.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice73.id.desc()).first()
+    assert inv80a.sales_person_id == salesperson80_id
+    assert inv80a.customer_po == "PO-9981"
+    assert inv80a.ref_no == "REF-123"
+    inv80a_id = inv80a.id
+view80a_html = get(f"/sales/invoices/{inv80a_id}").data.decode()
+assert salesperson80_name in view80a_html and "PO-9981" in view80a_html and "REF-123" in view80a_html
+print("80a. Sales Invoice saves and displays Sales Person, Customer PO and Ref No OK")
+
+post(f"/sales/invoices/{inv80a_id}/cancel", {})
+r = post(f"/sales/invoices/{inv80a_id}/amend", {})
+with app.app_context():
+    amended80a = _SalesInvoice73.query.filter_by(amended_from_id=inv80a_id).first()
+    assert amended80a is not None
+    assert amended80a.sales_person_id == salesperson80_id
+    assert amended80a.customer_po == "PO-9981"
+    assert amended80a.ref_no == "REF-123"
+print("80b. Amending a Sales Invoice carries Sales Person, Customer PO and Ref No forward OK")
+
+r = post("/pipeline/orders/new", {
+    "customer_id": str(cust4_id),
+    "item_id": [str(item4_id)], "qty": ["1"], "unit_price": ["25.00"], "vat_rate": ["0"],
+    "sales_person_id": str(salesperson80_id), "customer_po": "PO-5050", "ref_no": "REF-456",
+})
+assert b"saved" in r.data.lower()
+with app.app_context():
+    so80c = _SalesOrder77.query.filter_by(company_id=fourth_id).order_by(_SalesOrder77.id.desc()).first()
+    assert so80c.sales_person_id == salesperson80_id
+    assert so80c.customer_po == "PO-5050"
+    assert so80c.ref_no == "REF-456"
+    so80c_id = so80c.id
+view80c_html = get(f"/pipeline/orders/{so80c_id}").data.decode()
+assert salesperson80_name in view80c_html and "PO-5050" in view80c_html and "REF-456" in view80c_html
+print("80c. Sales Order saves and displays Sales Person, Customer PO and Ref No OK")
+
+r = post(f"/pipeline/orders/{so80c_id}/convert", {
+    "location_id": str(loc4_id), "is_credit": "on",
+})
+assert b"converted" in r.data.lower() or r.status_code < 400, r.data[:1500]
+with app.app_context():
+    inv80c = _SalesInvoice73.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice73.id.desc()).first()
+    assert inv80c.sales_person_id == salesperson80_id
+    assert inv80c.customer_po == "PO-5050"
+    assert inv80c.ref_no == "REF-456"
+print("80d. Converting a Sales Order to an Invoice carries Sales Person, Customer PO and Ref No forward OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return + Tax Templates wired into Purchase Return + Tax Templates wired into Quotation/Sales Order + Tax Templates wired into Proforma Invoice + Tax Templates wired into Purchase Order + Purchase Type renamed to International + Sales Person/Customer PO/Ref No on Sales Invoice and Sales Order)")

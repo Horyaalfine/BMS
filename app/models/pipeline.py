@@ -62,6 +62,9 @@ class SalesOrder(db.Model):
     quotation_id = db.Column(db.Integer, db.ForeignKey("quotations.id"), nullable=True)
     delivery_date = db.Column(db.Date, nullable=True)
     currency_code = db.Column(db.String(3), nullable=False, default="GBP")
+    sales_person_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    customer_po = db.Column(db.String(60))  # the customer's own purchase-order number, if they gave one
+    ref_no = db.Column(db.String(60))  # free-text reference (delivery note, project code, etc.)
     subtotal = db.Column(db.Numeric(18, 2), default=0)
     vat_amount = db.Column(db.Numeric(18, 2), default=0)
     total = db.Column(db.Numeric(18, 2), default=0)
@@ -73,6 +76,7 @@ class SalesOrder(db.Model):
 
     customer = db.relationship("Customer")
     quotation = db.relationship("Quotation")
+    sales_person = db.relationship("User", foreign_keys=[sales_person_id])
     lines = db.relationship("SalesOrderLine", backref="order", cascade="all, delete-orphan")
 
     __table_args__ = (

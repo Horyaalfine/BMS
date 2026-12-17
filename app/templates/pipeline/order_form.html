@@ -27,6 +27,23 @@
       <input name="narration" class="form-control">
     </div>
   </div>
+  <div class="row g-3 mb-3">
+    <div class="col-md-3">
+      <label class="form-label">Sales Person</label>
+      <select name="sales_person_id" class="form-select">
+        <option value="">— none —</option>
+        {% for u in sales_users %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">Customer PO</label>
+      <input name="customer_po" class="form-control" placeholder="Customer's own PO number">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">Ref No</label>
+      <input name="ref_no" class="form-control">
+    </div>
+  </div>
   <table class="table table-sm" id="lines">
     <thead><tr><th>Item</th><th style="width:110px">Qty</th><th style="width:130px">Unit Price</th><th style="width:170px">Tax Template</th><th></th></tr></thead>
     <tbody>

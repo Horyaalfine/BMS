@@ -12,7 +12,7 @@ from app.models.sales import SalesInvoice, SalesInvoiceLine, Receipt, DRAFT, POS
 from app.models.returns import SalesReturn, SalesReturnLine
 from app.models.pipeline import ProformaInvoice, ProformaInvoiceLine, OPEN, CONVERTED, CANCELLED as PIPE_CANCELLED
 from app.models.gl import CR
-from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES
+from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES, User
 from app.models.tax import SALES as TAX_SALES
 from app.services import gl_service, stock_service, subsidiary_service, tax_service
 from app.services.numbering import next_number
@@ -104,6 +104,7 @@ def invoice_new():
         Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
     ).all()
     tax_templates = tax_service.active_templates(current_user.company_id, TAX_SALES)
+    sales_users = User.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(User.name).all()
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_SALES)
@@ -115,6 +116,7 @@ def invoice_new():
         # is paid in full at checkout, so its due date is the sale date.
         payment_terms_days = int(request.form.get("payment_terms_days") or 0) if is_credit else 0
         header_tax_template = tax_service.get_template(request.form.get("header_tax_template_id"), current_user.company_id)
+        sales_person_id = request.form.get("sales_person_id") or None
         item_ids = request.form.getlist("item_id")
         qtys = request.form.getlist("qty")
         prices = request.form.getlist("unit_price")
@@ -144,6 +146,9 @@ def invoice_new():
             is_credit=is_credit,
             payment_terms_days=payment_terms_days,
             tax_template_id=header_tax_template.id if header_tax_template else None,
+            sales_person_id=int(sales_person_id) if sales_person_id else None,
+            customer_po=request.form.get("customer_po") or None,
+            ref_no=request.form.get("ref_no") or None,
             narration=request.form.get("narration"),
             created_by=current_user.id,
         )
@@ -224,7 +229,7 @@ def invoice_new():
 
     return render_template(
         "sales/invoice_form.html", customers=customers, items=items, locations=locations, cash_bank=cash_bank,
-        tax_templates=tax_templates,
+        tax_templates=tax_templates, sales_users=sales_users,
     )
 
 
@@ -259,6 +264,7 @@ def invoice_edit(invoice_id):
         Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
     ).all()
     tax_templates = tax_service.active_templates(current_user.company_id, TAX_SALES)
+    sales_users = User.query.filter_by(company_id=current_user.company_id, is_active=True).order_by(User.name).all()
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_SALES)
@@ -268,6 +274,7 @@ def invoice_edit(invoice_id):
         payment_account_id = request.form.get("payment_account_id")
         payment_terms_days = int(request.form.get("payment_terms_days") or 0) if is_credit else 0
         header_tax_template = tax_service.get_template(request.form.get("header_tax_template_id"), current_user.company_id)
+        sales_person_id = request.form.get("sales_person_id") or None
         item_ids = request.form.getlist("item_id")
         qtys = request.form.getlist("qty")
         prices = request.form.getlist("unit_price")
@@ -293,6 +300,9 @@ def invoice_edit(invoice_id):
         invoice.is_credit = is_credit
         invoice.payment_terms_days = payment_terms_days
         invoice.tax_template_id = header_tax_template.id if header_tax_template else None
+        invoice.sales_person_id = int(sales_person_id) if sales_person_id else None
+        invoice.customer_po = request.form.get("customer_po") or None
+        invoice.ref_no = request.form.get("ref_no") or None
         invoice.narration = request.form.get("narration")
 
         subtotal = Decimal("0")
@@ -369,7 +379,7 @@ def invoice_edit(invoice_id):
 
     return render_template(
         "sales/invoice_form.html", customers=customers, items=items, locations=locations,
-        cash_bank=cash_bank, invoice=invoice, tax_templates=tax_templates,
+        cash_bank=cash_bank, invoice=invoice, tax_templates=tax_templates, sales_users=sales_users,
     )
 
 
@@ -435,6 +445,9 @@ def invoice_amend(invoice_id):
         location_id=original.location_id,
         is_credit=original.is_credit,
         payment_terms_days=original.payment_terms_days,
+        sales_person_id=original.sales_person_id,
+        customer_po=original.customer_po,
+        ref_no=original.ref_no,
         narration=f"Amendment of {original.number}" + (f" — {original.narration}" if original.narration else ""),
         amended_from_id=original.id,
         created_by=current_user.id,

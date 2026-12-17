@@ -78,9 +78,26 @@
   </table>
   <button type="button" class="btn btn-sm btn-outline-secondary mb-3" onclick="addLine()">+ Add line</button>
 
-  <div class="mb-3">
-    <label class="form-label">Narration</label>
-    <input name="narration" class="form-control" value="{{ invoice.narration or '' if invoice else '' }}">
+  <div class="row g-3 mb-3">
+    <div class="col-md-3">
+      <label class="form-label">Sales Person</label>
+      <select name="sales_person_id" class="form-select">
+        <option value="">— none —</option>
+        {% for u in sales_users %}<option value="{{ u.id }}"{{ ' selected' if invoice and invoice.sales_person_id==u.id else '' }}>{{ u.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">Customer PO</label>
+      <input name="customer_po" class="form-control" value="{{ invoice.customer_po or '' if invoice else '' }}" placeholder="Customer's own PO number">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">Ref No</label>
+      <input name="ref_no" class="form-control" value="{{ invoice.ref_no or '' if invoice else '' }}">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">Narration</label>
+      <input name="narration" class="form-control" value="{{ invoice.narration or '' if invoice else '' }}">
+    </div>
   </div>
 
   <button class="btn btn-primary">{{ "Save changes" if invoice else "Post invoice" }}</button>

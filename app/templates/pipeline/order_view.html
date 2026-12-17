@@ -6,6 +6,11 @@
   <a href="{{ url_for('pipeline.order_list') }}" class="btn btn-link">← Back</a>
 </div>
 <p class="text-secondary">{{ order.date }} · {{ order.customer.name }} · delivery {{ order.delivery_date or "—" }} · <span class="badge text-bg-{{ 'success' if order.status=='converted' else ('secondary' if order.status=='cancelled' else 'warning') }}">{{ order.status }}</span></p>
+<p class="text-secondary small">
+  {% if order.sales_person %}Sales Person: {{ order.sales_person.name }}{% endif %}
+  {% if order.customer_po %}{{ ' · ' if order.sales_person }}Customer PO: {{ order.customer_po }}{% endif %}
+  {% if order.ref_no %}{{ ' · ' if order.sales_person or order.customer_po }}Ref: {{ order.ref_no }}{% endif %}
+</p>
 <div class="card"><div class="card-body">
 <table class="table table-sm">
   <thead><tr><th>Item</th><th class="text-end">Qty</th><th class="text-end">Unit Price</th><th class="text-end">VAT%</th><th class="text-end">Amount</th></tr></thead>
