@@ -38,6 +38,7 @@
 {% endif %}
 <p class="text-secondary">
   {{ invoice.date }} · {{ invoice.customer.name }} · {{ "Credit sale" if invoice.is_credit else "Cash sale" }} · {{ invoice.location.name if invoice.location }}
+  {% if invoice.subsidiary %} · Branch: {{ invoice.subsidiary.name }}{% endif %}
   {% if invoice.is_credit %}
     · Due {{ invoice.due_date }} ({{ invoice.payment_terms_days }} days)
     {% if outstanding %}

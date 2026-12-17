@@ -36,6 +36,7 @@ class SalesInvoice(db.Model):
 
     customer = db.relationship("Customer")
     location = db.relationship("StockLocation")
+    subsidiary = db.relationship("Subsidiary")
     sales_person = db.relationship("User", foreign_keys=[sales_person_id])
     lines = db.relationship("SalesInvoiceLine", backref="invoice", cascade="all, delete-orphan")
     amended_from = db.relationship("SalesInvoice", remote_side=[id], foreign_keys=[amended_from_id])

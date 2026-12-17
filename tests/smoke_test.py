@@ -3154,4 +3154,19 @@ view81_html = get(f"/sales/invoices/{inv80a_id}").data.decode()
 assert "Cost</th>" in view81_html and "{:.2f}".format(line_cost81) in view81_html
 print("81a. Sales Invoice view shows each line's stamped unit Cost OK")
 
-print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return + Tax Templates wired into Purchase Return + Tax Templates wired into Quotation/Sales Order + Tax Templates wired into Proforma Invoice + Tax Templates wired into Purchase Order + Purchase Type renamed to International + Sales Person/Customer PO/Ref No on Sales Invoice and Sales Order + Sales Invoice line Cost column)")
+# ==================== SALES INVOICE BRANCH FIELD ====================
+# SalesInvoice.subsidiary_id was already stamped from the session's active
+# Subsidiary (Gap 2 of the ikit ERP audit) but never shown on the Sales
+# Invoice itself -- it's now a visible, read-only "Branch" field, both on
+# the new/edit form and on the view.
+with app.app_context():
+    from app.models.tenant import Subsidiary as _Subsidiary82
+    sub82 = _Subsidiary82.query.get(fourth_sub_id)
+    sub82_name = sub82.name
+
+new82_html = get("/sales/invoices/new").data.decode()
+assert "Branch" in new82_html and sub82_name in new82_html
+assert sub82_name in view80a_html  # the Sales Invoice view checked back in 80a
+print("82a. Sales Invoice new-invoice form and view both show the posting Branch OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return + Tax Templates wired into Purchase Return + Tax Templates wired into Quotation/Sales Order + Tax Templates wired into Proforma Invoice + Tax Templates wired into Purchase Order + Purchase Type renamed to International + Sales Person/Customer PO/Ref No on Sales Invoice and Sales Order + Sales Invoice line Cost column + Sales Invoice Branch field)")

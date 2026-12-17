@@ -229,7 +229,7 @@ def invoice_new():
 
     return render_template(
         "sales/invoice_form.html", customers=customers, items=items, locations=locations, cash_bank=cash_bank,
-        tax_templates=tax_templates, sales_users=sales_users,
+        tax_templates=tax_templates, sales_users=sales_users, branch=subsidiary_service.active_subsidiary(),
     )
 
 
@@ -380,6 +380,7 @@ def invoice_edit(invoice_id):
     return render_template(
         "sales/invoice_form.html", customers=customers, items=items, locations=locations,
         cash_bank=cash_bank, invoice=invoice, tax_templates=tax_templates, sales_users=sales_users,
+        branch=invoice.subsidiary,
     )
 
 
