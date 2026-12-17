@@ -3143,4 +3143,15 @@ with app.app_context():
     assert inv80c.ref_no == "REF-456"
 print("80d. Converting a Sales Order to an Invoice carries Sales Person, Customer PO and Ref No forward OK")
 
-print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return + Tax Templates wired into Purchase Return + Tax Templates wired into Quotation/Sales Order + Tax Templates wired into Proforma Invoice + Tax Templates wired into Purchase Order + Purchase Type renamed to International + Sales Person/Customer PO/Ref No on Sales Invoice and Sales Order)")
+# ==================== SALES INVOICE LINE COST COLUMN ====================
+# SalesInvoiceLine.unit_cost was already stamped at posting time (a
+# snapshot used for COGS) but never shown anywhere -- it's now a visible
+# read-only "Cost" column on the Sales Invoice view.
+with app.app_context():
+    inv81_check = _SalesInvoice73.query.get(inv80a_id)
+    line_cost81 = inv81_check.lines[0].unit_cost
+view81_html = get(f"/sales/invoices/{inv80a_id}").data.decode()
+assert "Cost</th>" in view81_html and "{:.2f}".format(line_cost81) in view81_html
+print("81a. Sales Invoice view shows each line's stamped unit Cost OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return + Tax Templates wired into Purchase Return + Tax Templates wired into Quotation/Sales Order + Tax Templates wired into Proforma Invoice + Tax Templates wired into Purchase Order + Purchase Type renamed to International + Sales Person/Customer PO/Ref No on Sales Invoice and Sales Order + Sales Invoice line Cost column)")
