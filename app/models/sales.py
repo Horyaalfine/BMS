@@ -12,6 +12,7 @@ class SalesInvoice(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
     subsidiary_id = db.Column(db.Integer, db.ForeignKey("subsidiaries.id"), nullable=False)
+    tax_template_id = db.Column(db.Integer, db.ForeignKey("tax_templates.id"), nullable=True)
     number = db.Column(db.String(30), nullable=False)
     date = db.Column(db.Date, nullable=False, default=datetime.utcnow)
     customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=False)
@@ -67,6 +68,7 @@ class SalesInvoiceLine(db.Model):
     unit_price = db.Column(db.Numeric(18, 2), nullable=False, default=0)
     unit_cost = db.Column(db.Numeric(18, 2), nullable=False, default=0)  # snapshot for COGS posting
     vat_rate = db.Column(db.Numeric(5, 2), default=0)
+    tax_template_id = db.Column(db.Integer, db.ForeignKey("tax_templates.id"), nullable=True)
     amount = db.Column(db.Numeric(18, 2), nullable=False, default=0)  # qty * unit_price
 
     item = db.relationship("Item")

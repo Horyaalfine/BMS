@@ -12,6 +12,7 @@ class Quotation(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
     subsidiary_id = db.Column(db.Integer, db.ForeignKey("subsidiaries.id"), nullable=False)
+    tax_template_id = db.Column(db.Integer, db.ForeignKey("tax_templates.id"), nullable=True)
     number = db.Column(db.String(30), nullable=False)
     date = db.Column(db.Date, nullable=False, default=datetime.utcnow)
     customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=False)
@@ -42,6 +43,7 @@ class QuotationLine(db.Model):
     qty = db.Column(db.Numeric(18, 3), nullable=False, default=0)
     unit_price = db.Column(db.Numeric(18, 2), nullable=False, default=0)
     vat_rate = db.Column(db.Numeric(5, 2), default=0)
+    tax_template_id = db.Column(db.Integer, db.ForeignKey("tax_templates.id"), nullable=True)
     amount = db.Column(db.Numeric(18, 2), nullable=False, default=0)
 
     item = db.relationship("Item")
@@ -53,6 +55,7 @@ class SalesOrder(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
     subsidiary_id = db.Column(db.Integer, db.ForeignKey("subsidiaries.id"), nullable=False)
+    tax_template_id = db.Column(db.Integer, db.ForeignKey("tax_templates.id"), nullable=True)
     number = db.Column(db.String(30), nullable=False)
     date = db.Column(db.Date, nullable=False, default=datetime.utcnow)
     customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=False)
@@ -86,6 +89,7 @@ class SalesOrderLine(db.Model):
     qty = db.Column(db.Numeric(18, 3), nullable=False, default=0)
     unit_price = db.Column(db.Numeric(18, 2), nullable=False, default=0)
     vat_rate = db.Column(db.Numeric(5, 2), default=0)
+    tax_template_id = db.Column(db.Integer, db.ForeignKey("tax_templates.id"), nullable=True)
     amount = db.Column(db.Numeric(18, 2), nullable=False, default=0)
 
     item = db.relationship("Item")
@@ -102,6 +106,7 @@ class ProformaInvoice(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
     subsidiary_id = db.Column(db.Integer, db.ForeignKey("subsidiaries.id"), nullable=False)
+    tax_template_id = db.Column(db.Integer, db.ForeignKey("tax_templates.id"), nullable=True)
     number = db.Column(db.String(30), nullable=False)
     date = db.Column(db.Date, nullable=False, default=datetime.utcnow)
     customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=False)
@@ -133,6 +138,7 @@ class ProformaInvoiceLine(db.Model):
     qty = db.Column(db.Numeric(18, 3), nullable=False, default=0)
     unit_price = db.Column(db.Numeric(18, 2), nullable=False, default=0)
     vat_rate = db.Column(db.Numeric(5, 2), default=0)
+    tax_template_id = db.Column(db.Integer, db.ForeignKey("tax_templates.id"), nullable=True)
     amount = db.Column(db.Numeric(18, 2), nullable=False, default=0)
 
     item = db.relationship("Item")
@@ -148,6 +154,7 @@ class PurchaseOrder(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     company_id = db.Column(db.Integer, db.ForeignKey("companies.id"), nullable=False)
     subsidiary_id = db.Column(db.Integer, db.ForeignKey("subsidiaries.id"), nullable=False)
+    tax_template_id = db.Column(db.Integer, db.ForeignKey("tax_templates.id"), nullable=True)
     number = db.Column(db.String(30), nullable=False)
     date = db.Column(db.Date, nullable=False, default=datetime.utcnow)
     supplier_id = db.Column(db.Integer, db.ForeignKey("suppliers.id"), nullable=False)
@@ -179,6 +186,7 @@ class PurchaseOrderLine(db.Model):
     qty = db.Column(db.Numeric(18, 3), nullable=False, default=0)
     unit_cost = db.Column(db.Numeric(18, 2), nullable=False, default=0)
     vat_rate = db.Column(db.Numeric(5, 2), default=0)
+    tax_template_id = db.Column(db.Integer, db.ForeignKey("tax_templates.id"), nullable=True)
     amount = db.Column(db.Numeric(18, 2), nullable=False, default=0)
 
     item = db.relationship("Item")

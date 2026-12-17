@@ -11,8 +11,10 @@ from app.models.masters import Customer, Item, StockLocation
 from app.models.sales import SalesInvoice, SalesInvoiceLine, Receipt, DRAFT, POSTED, CANCELLED
 from app.models.returns import SalesReturn, SalesReturnLine
 from app.models.pipeline import ProformaInvoice, ProformaInvoiceLine, OPEN, CONVERTED, CANCELLED as PIPE_CANCELLED
+from app.models.gl import CR
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES
-from app.services import gl_service, stock_service, subsidiary_service
+from app.models.tax import SALES as TAX_SALES
+from app.services import gl_service, stock_service, subsidiary_service, tax_service
 from app.services.numbering import next_number
 from app.utils import require_role, render_printable
 
@@ -101,6 +103,7 @@ def invoice_new():
         Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
         Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
     ).all()
+    tax_templates = tax_service.active_templates(current_user.company_id, TAX_SALES)
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_SALES)
@@ -111,10 +114,18 @@ def invoice_new():
         # Payment terms only mean anything for a credit sale — a cash sale
         # is paid in full at checkout, so its due date is the sale date.
         payment_terms_days = int(request.form.get("payment_terms_days") or 0) if is_credit else 0
+        header_tax_template = tax_service.get_template(request.form.get("header_tax_template_id"), current_user.company_id)
         item_ids = request.form.getlist("item_id")
         qtys = request.form.getlist("qty")
         prices = request.form.getlist("unit_price")
-        vats = request.form.getlist("vat_rate")
+        # tax_template_id is what the (new) form posts per line; vat_rate is
+        # the old free-typed percentage, kept as a per-line fallback for any
+        # caller that still posts it (and used whenever a line's own
+        # tax_template_id is blank/unselected, e.g. "— none —") -- posted,
+        # exactly as before, to the hardcoded VAT Output account rather than
+        # a resolved per-template one, since there's no template to resolve.
+        vats = request.form.getlist("vat_rate") or ([""] * len(item_ids))
+        line_tax_template_ids = request.form.getlist("tax_template_id") or ([""] * len(item_ids))
 
         if not item_ids:
             flash("Add at least one line item.", "danger")
@@ -132,6 +143,7 @@ def invoice_new():
             location_id=location_id,
             is_credit=is_credit,
             payment_terms_days=payment_terms_days,
+            tax_template_id=header_tax_template.id if header_tax_template else None,
             narration=request.form.get("narration"),
             created_by=current_user.id,
         )
@@ -141,14 +153,23 @@ def invoice_new():
         subtotal = Decimal("0")
         vat_total = Decimal("0")
         cogs_total = Decimal("0")
+        tax_breakdown = []
+        legacy_vat_total = Decimal("0")
 
-        for iid, qty, price, vat in zip(item_ids, qtys, prices, vats):
+        for iid, qty, price, vat, tpl_id in zip(item_ids, qtys, prices, vats, line_tax_template_ids):
             item = Item.query.get(int(iid))
             qty = Decimal(qty)
             price = Decimal(price)
-            vat_rate = Decimal(vat or 0)
             amount = qty * price
-            vat_amt = amount * vat_rate / 100
+            line_tpl = tax_service.get_template(tpl_id, current_user.company_id)
+            if line_tpl:
+                vat_amt = tax_service.tax_amount_for_line(line_tpl, amount)
+                tax_breakdown.extend(tax_service.component_breakdown_for_line(line_tpl, amount))
+                line_vat_rate = line_tpl.total_rate
+            else:
+                line_vat_rate = Decimal(vat or 0)
+                vat_amt = amount * line_vat_rate / 100
+                legacy_vat_total += vat_amt
 
             stock_entry = stock_service.move_stock(
                 current_user.company_id, item.id, location_id, "out", "sale", qty, None,
@@ -159,7 +180,9 @@ def invoice_new():
 
             db.session.add(SalesInvoiceLine(
                 invoice_id=invoice.id, item_id=item.id, qty=qty, unit_price=price,
-                unit_cost=stock_entry.unit_cost if stock_entry else item.cost_price, vat_rate=vat_rate, amount=amount,
+                unit_cost=stock_entry.unit_cost if stock_entry else item.cost_price,
+                tax_template_id=line_tpl.id if line_tpl else None,
+                vat_rate=line_vat_rate, amount=amount,
             ))
             subtotal += amount
             vat_total += vat_amt
@@ -172,7 +195,6 @@ def invoice_new():
 
         customer_ctrl = _control_account(CONTROL_CUSTOMER)
         sales_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="4000").first()
-        vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
         cogs_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5000").first()
         stock_acct = _control_account(CONTROL_STOCK)
 
@@ -182,8 +204,10 @@ def invoice_new():
         else:
             lines.append(gl_service.dr(int(payment_account_id), total, memo=f"Cash sale {invoice.number}"))
         lines.append(gl_service.cr(sales_acct.id, subtotal, memo=f"Sales invoice {invoice.number}"))
-        if vat_total:
-            lines.append(gl_service.cr(vat_output.id, vat_total, memo=f"VAT on {invoice.number}"))
+        lines.extend(tax_service.gl_lines_for_tax(tax_breakdown, subsidiary_service.active_subsidiary_id(), CR, memo=f"VAT on {invoice.number}"))
+        if legacy_vat_total:
+            legacy_vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
+            lines.append(gl_service.cr(legacy_vat_output.id, legacy_vat_total, memo=f"VAT on {invoice.number} (no tax template)"))
         if cogs_total:
             lines.append(gl_service.dr(cogs_acct.id, cogs_total, memo=f"COGS {invoice.number}"))
             lines.append(gl_service.cr(stock_acct.id, cogs_total, memo=f"Stock issued {invoice.number}"))
@@ -199,7 +223,8 @@ def invoice_new():
         return redirect(url_for("sales.invoice_view", invoice_id=invoice.id))
 
     return render_template(
-        "sales/invoice_form.html", customers=customers, items=items, locations=locations, cash_bank=cash_bank
+        "sales/invoice_form.html", customers=customers, items=items, locations=locations, cash_bank=cash_bank,
+        tax_templates=tax_templates,
     )
 
 
@@ -233,6 +258,7 @@ def invoice_edit(invoice_id):
         Account.subsidiary_id == subsidiary_service.active_subsidiary_id(),
         Account.control_type.in_([CONTROL_BANK, CONTROL_CASH]),
     ).all()
+    tax_templates = tax_service.active_templates(current_user.company_id, TAX_SALES)
 
     if request.method == "POST":
         require_role(ROLE_ADMIN, ROLE_SALES)
@@ -241,10 +267,12 @@ def invoice_edit(invoice_id):
         is_credit = request.form.get("is_credit") == "on"
         payment_account_id = request.form.get("payment_account_id")
         payment_terms_days = int(request.form.get("payment_terms_days") or 0) if is_credit else 0
+        header_tax_template = tax_service.get_template(request.form.get("header_tax_template_id"), current_user.company_id)
         item_ids = request.form.getlist("item_id")
         qtys = request.form.getlist("qty")
         prices = request.form.getlist("unit_price")
-        vats = request.form.getlist("vat_rate")
+        vats = request.form.getlist("vat_rate") or ([""] * len(item_ids))
+        line_tax_template_ids = request.form.getlist("tax_template_id") or ([""] * len(item_ids))
 
         if not item_ids:
             flash("Add at least one line item.", "danger")
@@ -264,19 +292,29 @@ def invoice_edit(invoice_id):
         invoice.location_id = location_id
         invoice.is_credit = is_credit
         invoice.payment_terms_days = payment_terms_days
+        invoice.tax_template_id = header_tax_template.id if header_tax_template else None
         invoice.narration = request.form.get("narration")
 
         subtotal = Decimal("0")
         vat_total = Decimal("0")
         cogs_total = Decimal("0")
+        tax_breakdown = []
+        legacy_vat_total = Decimal("0")
 
-        for iid, qty, price, vat in zip(item_ids, qtys, prices, vats):
+        for iid, qty, price, vat, tpl_id in zip(item_ids, qtys, prices, vats, line_tax_template_ids):
             item = Item.query.get(int(iid))
             qty = Decimal(qty)
             price = Decimal(price)
-            vat_rate = Decimal(vat or 0)
             amount = qty * price
-            vat_amt = amount * vat_rate / 100
+            line_tpl = tax_service.get_template(tpl_id, current_user.company_id)
+            if line_tpl:
+                vat_amt = tax_service.tax_amount_for_line(line_tpl, amount)
+                tax_breakdown.extend(tax_service.component_breakdown_for_line(line_tpl, amount))
+                line_vat_rate = line_tpl.total_rate
+            else:
+                line_vat_rate = Decimal(vat or 0)
+                vat_amt = amount * line_vat_rate / 100
+                legacy_vat_total += vat_amt
 
             stock_entry = stock_service.move_stock(
                 current_user.company_id, item.id, location_id, "out", "sale", qty, None,
@@ -287,7 +325,9 @@ def invoice_edit(invoice_id):
 
             db.session.add(SalesInvoiceLine(
                 invoice_id=invoice.id, item_id=item.id, qty=qty, unit_price=price,
-                unit_cost=stock_entry.unit_cost if stock_entry else item.cost_price, vat_rate=vat_rate, amount=amount,
+                unit_cost=stock_entry.unit_cost if stock_entry else item.cost_price,
+                tax_template_id=line_tpl.id if line_tpl else None,
+                vat_rate=line_vat_rate, amount=amount,
             ))
             subtotal += amount
             vat_total += vat_amt
@@ -300,7 +340,6 @@ def invoice_edit(invoice_id):
 
         customer_ctrl = _control_account(CONTROL_CUSTOMER)
         sales_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="4000").first()
-        vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
         cogs_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5000").first()
         stock_acct = _control_account(CONTROL_STOCK)
 
@@ -310,8 +349,10 @@ def invoice_edit(invoice_id):
         else:
             lines.append(gl_service.dr(int(payment_account_id), total, memo=f"Cash sale {invoice.number} (edited)"))
         lines.append(gl_service.cr(sales_acct.id, subtotal, memo=f"Sales invoice {invoice.number} (edited)"))
-        if vat_total:
-            lines.append(gl_service.cr(vat_output.id, vat_total, memo=f"VAT on {invoice.number} (edited)"))
+        lines.extend(tax_service.gl_lines_for_tax(tax_breakdown, subsidiary_service.active_subsidiary_id(), CR, memo=f"VAT on {invoice.number} (edited)"))
+        if legacy_vat_total:
+            legacy_vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
+            lines.append(gl_service.cr(legacy_vat_output.id, legacy_vat_total, memo=f"VAT on {invoice.number} (edited, no tax template)"))
         if cogs_total:
             lines.append(gl_service.dr(cogs_acct.id, cogs_total, memo=f"COGS {invoice.number} (edited)"))
             lines.append(gl_service.cr(stock_acct.id, cogs_total, memo=f"Stock issued {invoice.number} (edited)"))
@@ -328,7 +369,7 @@ def invoice_edit(invoice_id):
 
     return render_template(
         "sales/invoice_form.html", customers=customers, items=items, locations=locations,
-        cash_bank=cash_bank, invoice=invoice,
+        cash_bank=cash_bank, invoice=invoice, tax_templates=tax_templates,
     )
 
 
@@ -404,7 +445,10 @@ def invoice_amend(invoice_id):
     subtotal = Decimal("0")
     vat_total = Decimal("0")
     cogs_total = Decimal("0")
+    tax_breakdown = []
+    legacy_vat_total = Decimal("0")  # lines predating Tax Templates (no tax_template_id) -- see below
 
+    new_invoice.tax_template_id = original.tax_template_id
     for line in original.lines:
         stock_entry = stock_service.move_stock(
             current_user.company_id, line.item_id, new_invoice.location_id, "out", "sale",
@@ -415,10 +459,21 @@ def invoice_amend(invoice_id):
         db.session.add(SalesInvoiceLine(
             invoice_id=new_invoice.id, item_id=line.item_id, qty=line.qty, unit_price=line.unit_price,
             unit_cost=stock_entry.unit_cost if stock_entry else line.unit_cost,
-            vat_rate=line.vat_rate, amount=line.amount,
+            tax_template_id=line.tax_template_id, vat_rate=line.vat_rate, amount=line.amount,
         ))
         subtotal += line.amount
-        vat_total += line.amount * (line.vat_rate or 0) / 100
+        if line.tax_template_id:
+            line_tpl = tax_service.get_template(line.tax_template_id, current_user.company_id)
+            vat_total += tax_service.tax_amount_for_line(line_tpl, line.amount)
+            tax_breakdown.extend(tax_service.component_breakdown_for_line(line_tpl, line.amount))
+        else:
+            # Pre-dates the Tax Template feature: replay its flat vat_rate
+            # exactly as the system behaved before, posting to the same
+            # hardcoded VAT Output account the original invoice used --
+            # no retroactive guess at which template it "should" have had.
+            legacy_amt = line.amount * (line.vat_rate or 0) / 100
+            vat_total += legacy_amt
+            legacy_vat_total += legacy_amt
 
     total = subtotal + vat_total
     new_invoice.subtotal = subtotal
@@ -428,7 +483,6 @@ def invoice_amend(invoice_id):
 
     customer_ctrl = _control_account(CONTROL_CUSTOMER)
     sales_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="4000").first()
-    vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
     cogs_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5000").first()
     stock_acct = _control_account(CONTROL_STOCK)
 
@@ -439,8 +493,10 @@ def invoice_amend(invoice_id):
     else:
         lines.append(gl_service.dr(header_account_id, total, memo=f"Cash sale {new_invoice.number} (amendment of {original.number})"))
     lines.append(gl_service.cr(sales_acct.id, subtotal, memo=f"Sales invoice {new_invoice.number} (amendment)"))
-    if vat_total:
-        lines.append(gl_service.cr(vat_output.id, vat_total, memo=f"VAT on {new_invoice.number} (amendment)"))
+    lines.extend(tax_service.gl_lines_for_tax(tax_breakdown, subsidiary_service.active_subsidiary_id(), CR, memo=f"VAT on {new_invoice.number} (amendment)"))
+    if legacy_vat_total:
+        legacy_vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
+        lines.append(gl_service.cr(legacy_vat_output.id, legacy_vat_total, memo=f"VAT on {new_invoice.number} (amendment, legacy rate)"))
     if cogs_total:
         lines.append(gl_service.dr(cogs_acct.id, cogs_total, memo=f"COGS {new_invoice.number} (amendment)"))
         lines.append(gl_service.cr(stock_acct.id, cogs_total, memo=f"Stock issued {new_invoice.number} (amendment)"))

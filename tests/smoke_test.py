@@ -488,12 +488,13 @@ post("/masters/suppliers", {"code": "SUP0001", "name": "Acme Supplies", "country
 
 inv_form_html = get("/sales/invoices/new").data.decode()
 assert "Line Total" in inv_form_html, "Sales invoice form should show a Line Total column"
-assert 'value="20.00"' in inv_form_html or 'value="20"' in inv_form_html, \
-    "Sales invoice VAT field should default to the company's VAT rate"
+assert "Tax Template" in inv_form_html, "Sales invoice form should show a Tax Template column/selector"
+assert "Standard Rate (17.50%)" in inv_form_html, \
+    "Sales invoice form should offer the company's default Sales Tax Template (seeded from its registration-time VAT rate)"
 loc_ids4 = re.findall(r'<option value="(\d+)">(Main Warehouse|Retail Outlet)', inv_form_html)
 loc4_id = loc_ids4[0][0]
 item4_id = re.search(r'<option value="(\d+)" data-price="25.00"', inv_form_html).group(1)
-print("38c. Sales invoice form shows default company VAT + Line Total column OK")
+print("38c. Sales invoice form shows default Sales Tax Template + Line Total column OK")
 
 with app.app_context():
     from app.models.masters import Customer as _Customer4, Supplier as _Supplier4
@@ -2496,4 +2497,96 @@ with app.app_context():
     assert not zero_tpl72.is_default, "deactivating the default template must also clear its default flag"
 print("72c. Deactivating the default Tax Template also clears its default flag OK")
 
-print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation)")
+# ==================== TAX TEMPLATES WIRED INTO SALES INVOICE ====================
+with app.app_context():
+    from app.models.tax import TaxTemplate as _TaxTemplate73, SALES as _SALES73
+    # Section 72 left this company with no *default* Sales template (it
+    # deactivated the one it had made default) -- look the seeded
+    # "Standard Rate" template up by name instead of relying on is_default.
+    default_sales_tpl73 = _TaxTemplate73.query.filter_by(company_id=fourth_id, direction=_SALES73, name="Standard Rate").first()
+    default_sales_tpl73_id = default_sales_tpl73.id
+
+r = post("/sales/invoices/new", {
+    "customer_id": str(cust4_id), "location_id": str(loc4_id), "is_credit": "on",
+    "item_id": [str(item4_id)], "qty": ["2"], "unit_price": ["25.00"],
+    "header_tax_template_id": str(default_sales_tpl73_id),
+    "tax_template_id": [str(default_sales_tpl73_id)],
+})
+with app.app_context():
+    from app.models.sales import SalesInvoice as _SalesInvoice73
+    inv73a = _SalesInvoice73.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice73.id.desc()).first()
+    assert inv73a.tax_template_id == default_sales_tpl73_id
+    assert inv73a.lines[0].tax_template_id == default_sales_tpl73_id
+    assert str(inv73a.lines[0].vat_rate) == "17.50", inv73a.lines[0].vat_rate
+    assert str(inv73a.subtotal) == "50.00" and str(inv73a.vat_amount) == "8.75" and str(inv73a.total) == "58.75", \
+        (inv73a.subtotal, inv73a.vat_amount, inv73a.total)
+    inv73a_id = inv73a.id
+    je73a_id = inv73a.journal_entry_id
+print("73a. Sales Invoice line using a selected Tax Template computes VAT and stamps tax_template_id on header + line OK")
+
+with app.app_context():
+    from app.models.gl import JournalEntry as _JournalEntry73, CR as _CR73
+    from app.models.coa import Account as _Account73
+    je73a = _JournalEntry73.query.get(je73a_id)
+    acct2200_73 = _Account73.query.filter_by(subsidiary_id=fourth_sub_id, code="2200").first()
+    vat_line73 = [jl for jl in je73a.lines if jl.account_id == acct2200_73.id and jl.side == _CR73]
+    assert len(vat_line73) == 1 and str(vat_line73[0].base_amount) == "8.75", vat_line73
+print("73a2. VAT posts to the Tax Template component's resolved account (2200) via tax_service, not a hardcoded lookup OK")
+
+# Mixed-template invoice: one line on the default 17.5% template (posts to
+# 2200), one line on a new 5% template posting to a DIFFERENT account
+# (2300 "Accruals" standing in here as a second real account purely to
+# prove the mechanism) -- proves the GL posting groups tax by resolved
+# account rather than pooling every line's tax into one.
+r = post("/masters/tax-templates", {
+    "name": "Reduced Rate", "direction": "sales",
+    "comp_name": ["VAT"], "comp_rate": ["5"], "comp_account_code": ["2300"],
+})
+with app.app_context():
+    reduced_tpl73 = _TaxTemplate73.query.filter_by(company_id=fourth_id, direction=_SALES73, name="Reduced Rate").first()
+    reduced_tpl73_id = reduced_tpl73.id
+
+r = post("/sales/invoices/new", {
+    "customer_id": str(cust4_id), "location_id": str(loc4_id), "is_credit": "on",
+    "item_id": [str(item4_id), str(item4_id)], "qty": ["1", "1"], "unit_price": ["100.00", "200.00"],
+    "header_tax_template_id": str(default_sales_tpl73_id),
+    "tax_template_id": [str(default_sales_tpl73_id), str(reduced_tpl73_id)],
+})
+with app.app_context():
+    inv73b = _SalesInvoice73.query.filter_by(company_id=fourth_id).order_by(_SalesInvoice73.id.desc()).first()
+    # 100 * 17.5% = 17.50, 200 * 5% = 10.00
+    assert str(inv73b.subtotal) == "300.00" and str(inv73b.vat_amount) == "27.50", (inv73b.subtotal, inv73b.vat_amount)
+    je73b = _JournalEntry73.query.get(inv73b.journal_entry_id)
+    acct2300_73 = _Account73.query.filter_by(subsidiary_id=fourth_sub_id, code="2300").first()
+    cr2200_73 = [jl for jl in je73b.lines if jl.account_id == acct2200_73.id and jl.side == _CR73]
+    cr2300_73 = [jl for jl in je73b.lines if jl.account_id == acct2300_73.id and jl.side == _CR73]
+    assert len(cr2200_73) == 1 and str(cr2200_73[0].base_amount) == "17.50", cr2200_73
+    assert len(cr2300_73) == 1 and str(cr2300_73[0].base_amount) == "10.00", cr2300_73
+print("73b. A mixed-template Sales Invoice posts each template's component to its own resolved account, not pooled together OK")
+
+# Legacy fallback: a line with no tax_template_id selected still works
+# exactly as before, off its raw vat_rate, posting to the hardcoded VAT
+# Output account -- so anything still posting the old way (scripts,
+# this very invoice from section 38 before Tax Templates existed on the
+# form) keeps working unchanged.
+with app.app_context():
+    inv4_check73 = _SalesInvoice73.query.get(inv4_id)
+    assert inv4_check73.tax_template_id is None
+    assert inv4_check73.lines[0].tax_template_id is None
+    assert str(inv4_check73.lines[0].vat_rate) == "20.00", inv4_check73.lines[0].vat_rate
+print("73c. A line with no Tax Template selected still falls back to its raw vat_rate (legacy path) OK")
+
+# Amend carries the original line's own tax_template_id forward, so a
+# re-issued invoice keeps the same tax treatment even if the company's
+# default template has since changed.
+post(f"/sales/invoices/{inv73a_id}/cancel", {})
+r = post(f"/sales/invoices/{inv73a_id}/amend", {})
+with app.app_context():
+    amended73 = _SalesInvoice73.query.filter_by(amended_from_id=inv73a_id).first()
+    assert amended73 is not None
+    assert amended73.tax_template_id == default_sales_tpl73_id
+    assert amended73.lines[0].tax_template_id == default_sales_tpl73_id
+    assert str(amended73.vat_amount) == "8.75", amended73.vat_amount
+print("73d. Amending a Tax-Template-based Sales Invoice carries its tax_template_id forward correctly OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice)")
