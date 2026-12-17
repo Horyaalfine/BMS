@@ -2051,3 +2051,61 @@ with app.app_context():
 print("64b. Amending a cancelled Amaano transaction creates a new linked transaction, replaying the same GL effect OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano)")
+
+# ==================== CANCEL/AMEND LIFECYCLE: EXPENSE INVOICE ====================
+with app.app_context():
+    from app.models.general import ExpenseInvoice as _ExpenseInvoice65
+
+# -- 65a/b: an UNPAID expense invoice — cancel only needs to reverse the
+#    single booking entry.
+ei65_html = get("/general/expense-invoices/new").data.decode()
+ei65_acct_id = _re.search(r'<option value="(\d+)">5\d\d\d', ei65_html).group(1)
+r = post("/general/expense-invoices/new", {
+    "expense_account_id": ei65_acct_id, "amount": "90.00", "vat_amount": "0",
+    "payee_name": "Test Payee 65", "narration": "Unpaid expense invoice test",
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    ei65 = _ExpenseInvoice65.query.filter_by(company_id=fourth_id, payee_name="Test Payee 65").first()
+    ei65_id, ei65_je_id = ei65.id, ei65.journal_entry_id
+
+r = post(f"/general/expense-invoices/{ei65_id}/cancel", {})
+with app.app_context():
+    assert _ExpenseInvoice65.query.get(ei65_id).status == "cancelled"
+    assert _JournalEntry63.query.get(ei65_je_id).is_reversed
+cancelled_ei_list65 = get("/general/expense-invoices").data.decode()
+assert "cancelled" in cancelled_ei_list65
+print("65a. Cancelling an unpaid Expense Invoice reverses its booking GL entry OK")
+
+r = post(f"/general/expense-invoices/{ei65_id}/amend", {})
+with app.app_context():
+    new_ei65 = _ExpenseInvoice65.query.filter_by(amended_from_id=ei65_id).first()
+    assert new_ei65 is not None and new_ei65.status == "unpaid" and new_ei65.total == _D("90.00")
+print("65b. Amending a cancelled Expense Invoice creates a new linked (unpaid) invoice, replaying the booking GL OK")
+
+# -- 65c: a PAID expense invoice — cancel must reverse BOTH the payment
+#    entry and the original booking entry.
+r = post("/general/expense-invoices/new", {
+    "expense_account_id": ei65_acct_id, "amount": "60.00", "vat_amount": "0",
+    "payee_name": "Test Payee 65 Paid", "narration": "Paid expense invoice test",
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    ei65p = _ExpenseInvoice65.query.filter_by(company_id=fourth_id, payee_name="Test Payee 65 Paid").first()
+    ei65p_id = ei65p.id
+
+r = post(f"/general/expense-invoices/{ei65p_id}/pay", {"paid_from_account_id": bank4_id})
+assert b"paid" in r.data.lower()
+with app.app_context():
+    ei65p = _ExpenseInvoice65.query.get(ei65p_id)
+    assert ei65p.status == "paid"
+    ei65p_je_id, ei65p_pay_je_id = ei65p.journal_entry_id, ei65p.payment_journal_entry_id
+
+r = post(f"/general/expense-invoices/{ei65p_id}/cancel", {})
+with app.app_context():
+    assert _ExpenseInvoice65.query.get(ei65p_id).status == "cancelled"
+    assert _JournalEntry63.query.get(ei65p_je_id).is_reversed
+    assert _JournalEntry63.query.get(ei65p_pay_je_id).is_reversed
+print("65c. Cancelling a PAID Expense Invoice reverses both its payment and booking GL entries OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice)")

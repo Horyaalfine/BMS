@@ -15,16 +15,29 @@
       <td>{{ e.supplier.name if e.supplier else (e.payee_name or "—") }}</td>
       <td>{{ e.expense_account.name }}</td>
       <td class="text-end">{{ "%.2f"|format(e.total) }}</td>
-      <td><span class="badge text-bg-{{ 'success' if e.status=='paid' else 'warning' }}">{{ e.status }}</span></td>
+      <td><span class="badge text-bg-{{ 'success' if e.status=='paid' else ('danger' if e.status=='cancelled' else 'warning') }}">{{ e.status }}</span></td>
       <td>
       {% if e.status == 'unpaid' %}
-        <form method="post" action="{{ url_for('general.expense_invoice_pay', invoice_id=e.id) }}" class="d-flex gap-1">
+        <form method="post" action="{{ url_for('general.expense_invoice_pay', invoice_id=e.id) }}" class="d-flex gap-1 mb-1">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <select name="paid_from_account_id" class="form-select form-select-sm" style="width:160px" required>
             <option value="">Pay from…</option>
             {% for a in cash_bank %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}
           </select>
           <button class="btn btn-sm btn-outline-success">Mark paid</button>
+        </form>
+      {% endif %}
+      {% if e.status != 'cancelled' %}
+        <form method="post" action="{{ url_for('general.expense_invoice_cancel', invoice_id=e.id) }}" class="d-inline" onsubmit="return confirm('Cancel this expense invoice?');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-sm btn-outline-danger">Cancel</button>
+        </form>
+      {% elif e.amended_to %}
+        <span class="text-secondary small">Amended ({{ e.amended_to.number }})</span>
+      {% else %}
+        <form method="post" action="{{ url_for('general.expense_invoice_amend', invoice_id=e.id) }}" class="d-inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-sm btn-outline-secondary">Amend</button>
         </form>
       {% endif %}
       </td>

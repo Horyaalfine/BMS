@@ -37,6 +37,7 @@ class ExpenseEntry(db.Model):
 
 UNPAID = "unpaid"
 PAID = "paid"
+EI_CANCELLED = "cancelled"
 
 
 class ExpenseInvoice(db.Model):
@@ -64,14 +65,20 @@ class ExpenseInvoice(db.Model):
     payment_journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id"), nullable=True)
     paid_from_account_id = db.Column(db.Integer, db.ForeignKey("accounts.id"), nullable=True)
     paid_date = db.Column(db.Date, nullable=True)
+    amended_from_id = db.Column(db.Integer, db.ForeignKey("expense_invoices.id"), nullable=True)
 
     supplier = db.relationship("Supplier")
     expense_account = db.relationship("Account", foreign_keys=[expense_account_id])
     paid_from_account = db.relationship("Account", foreign_keys=[paid_from_account_id])
+    amended_from = db.relationship("ExpenseInvoice", remote_side=[id])
 
     __table_args__ = (
         db.UniqueConstraint("company_id", "number", name="uq_ei_company_number"),
     )
+
+    @property
+    def amended_to(self):
+        return ExpenseInvoice.query.filter_by(amended_from_id=self.id).first()
 
 
 class FundTransfer(db.Model):

@@ -8,7 +8,7 @@ from app.extensions import db
 from app.models.coa import Account, ACCOUNT_TYPES, CONTROL_SUPPLIER, CONTROL_BANK, CONTROL_CASH, CONTROL_DEPOSITOR
 from app.models.masters import Customer, Item, StockLocation, Supplier, Depositor
 from app.models.general import (
-    ExpenseEntry, ExpenseInvoice, FundTransfer, UNPAID, PAID,
+    ExpenseEntry, ExpenseInvoice, FundTransfer, UNPAID, PAID, EI_CANCELLED,
     AmaanoTransaction, AMAANO_DEPOSIT, AMAANO_WITHDRAWAL,
 )
 from app.models.sales import POSTED, CANCELLED
@@ -238,6 +238,88 @@ def expense_invoice_pay(invoice_id):
     invoice.payment_journal_entry_id = entry.id
     db.session.commit()
     flash(f"Expense invoice {invoice.number} marked paid.", "success")
+    return redirect(url_for("general.expense_invoice_list"))
+
+
+@bp.route("/expense-invoices/<int:invoice_id>/cancel", methods=["POST"])
+@login_required
+@roles_required(ROLE_ADMIN, ROLE_ACCOUNTS)
+def expense_invoice_cancel(invoice_id):
+    invoice = ExpenseInvoice.query.filter_by(id=invoice_id, company_id=current_user.company_id).first_or_404()
+    if invoice.status == EI_CANCELLED:
+        flash("This expense invoice is already cancelled.", "warning")
+        return redirect(url_for("general.expense_invoice_list"))
+
+    # A paid invoice has two journal entries to unwind: the payment (if any)
+    # and the original booking — in that order, payment first.
+    if invoice.payment_journal_entry_id:
+        pay_entry = JournalEntry.query.get(invoice.payment_journal_entry_id)
+        if pay_entry and not pay_entry.is_reversed:
+            gl_service.reverse_journal(pay_entry, narration=f"Cancel payment of {invoice.number}", created_by=current_user.id)
+    if invoice.journal_entry_id:
+        book_entry = JournalEntry.query.get(invoice.journal_entry_id)
+        if book_entry and not book_entry.is_reversed:
+            gl_service.reverse_journal(book_entry, narration=f"Cancel expense invoice {invoice.number}", created_by=current_user.id)
+
+    invoice.status = EI_CANCELLED
+    db.session.commit()
+    flash(f"Expense invoice {invoice.number} cancelled.", "success")
+    return redirect(url_for("general.expense_invoice_list"))
+
+
+@bp.route("/expense-invoices/<int:invoice_id>/amend", methods=["POST"])
+@login_required
+@roles_required(ROLE_ADMIN, ROLE_ACCOUNTS)
+def expense_invoice_amend(invoice_id):
+    original = ExpenseInvoice.query.filter_by(id=invoice_id, company_id=current_user.company_id).first_or_404()
+    if original.status != EI_CANCELLED:
+        flash("Only a cancelled expense invoice can be amended.", "danger")
+        return redirect(url_for("general.expense_invoice_list"))
+    if original.amended_to is not None:
+        flash("This expense invoice has already been amended.", "warning")
+        return redirect(url_for("general.expense_invoice_list"))
+
+    invoice = ExpenseInvoice(
+        company_id=current_user.company_id,
+        number=next_number(ExpenseInvoice, current_user.company_id, "expense_invoice"),
+        date=datetime.utcnow().date(),
+        due_date=original.due_date,
+        supplier_id=original.supplier_id,
+        payee_name=original.payee_name,
+        expense_account_id=original.expense_account_id,
+        amount=original.amount,
+        vat_amount=original.vat_amount,
+        total=original.total,
+        narration=original.narration,
+        created_by=current_user.id,
+        amended_from_id=original.id,
+    )
+    db.session.add(invoice)
+    db.session.flush()
+
+    vat_input = Account.query.filter_by(company_id=current_user.company_id, code="1300").first()
+    lines = [gl_service.dr(invoice.expense_account_id, invoice.amount, memo=f"Expense invoice {invoice.number}")]
+    if invoice.vat_amount:
+        lines.append(gl_service.dr(vat_input.id, invoice.vat_amount, memo=f"VAT on {invoice.number}"))
+
+    if invoice.supplier_id:
+        supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
+        lines.append(gl_service.cr(
+            supplier_ctrl.id, invoice.total, partner_type="supplier", partner_id=invoice.supplier_id,
+            memo=f"Expense invoice {invoice.number}",
+        ))
+    else:
+        accruals = Account.query.filter_by(company_id=current_user.company_id, code="2300").first()
+        lines.append(gl_service.cr(accruals.id, invoice.total, memo=f"Expense invoice {invoice.number}"))
+
+    entry = gl_service.post_journal(
+        current_user.company_id, invoice.date, "expense_invoice", lines,
+        narration=invoice.narration or f"Expense invoice {invoice.number}",
+        source_id=invoice.id, created_by=current_user.id,
+    )
+    invoice.journal_entry_id = entry.id
+    db.session.commit()
+    flash(f"Expense invoice {invoice.number} created as amendment of {original.number} (unpaid).", "success")
     return redirect(url_for("general.expense_invoice_list"))
 
 
