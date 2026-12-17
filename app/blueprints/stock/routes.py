@@ -224,50 +224,7 @@ def lcv_new():
                 voucher_id=voucher.id, remarks=c["remarks"], supplier_id=c["supplier_id"], amount=c["amount"],
             ))
 
-        # Apportion the total charges across the invoice's lines, by value
-        # or by quantity, and capitalise the result into stock without
-        # changing quantity on hand. landed_unit_cost is cumulative, so a
-        # second voucher against the same invoice adds on top correctly.
-        if distribute_basis == QTY:
-            total_basis = sum((l.qty for l in invoice.lines), Decimal("0"))
-        else:
-            total_basis = sum((l.amount for l in invoice.lines), Decimal("0"))
-
-        for l in invoice.lines:
-            basis_value = l.qty if distribute_basis == QTY else l.amount
-            share = (basis_value / total_basis * total_charges) if total_basis else Decimal("0")
-            additional_unit_cost = (share / l.qty) if l.qty else Decimal("0")
-            new_landed_unit_cost = (l.landed_unit_cost or l.unit_cost) + additional_unit_cost
-            l.landed_unit_cost = new_landed_unit_cost
-
-            stock_service.adjust_stock_value(
-                current_user.company_id, l.item_id, invoice.location_id, share,
-                txn_type="landed_cost", date=voucher.date, source_id=voucher.id,
-            )
-            # nudge the item's last-known cost up by its per-unit share, for future reference
-            item = Item.query.get(l.item_id)
-            item.cost_price = (item.cost_price or Decimal("0")) + additional_unit_cost
-
-            db.session.add(LandedCostAllocation(
-                voucher_id=voucher.id, invoice_line_id=l.id, item_id=l.item_id, qty=l.qty,
-                original_amount=l.amount, allocated_charge=share,
-                additional_unit_cost=additional_unit_cost, new_landed_unit_cost=new_landed_unit_cost,
-            ))
-
-        stock_acct = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_STOCK).first()
-        supplier_ctrl = Account.query.filter_by(company_id=current_user.company_id, control_type=CONTROL_SUPPLIER).first()
-        gl_lines = [gl_service.dr(stock_acct.id, total_charges, memo=f"Landed cost {voucher.number}")]
-        for c in charge_rows:
-            gl_lines.append(gl_service.cr(
-                supplier_ctrl.id, c["amount"], partner_type="supplier", partner_id=c["supplier_id"],
-                memo=f"Landed cost {voucher.number}" + (f" — {c['remarks']}" if c["remarks"] else ""),
-            ))
-        entry = gl_service.post_journal(
-            current_user.company_id, voucher.date, "landed_cost_voucher", gl_lines,
-            narration=voucher.narration or f"Landed cost voucher {voucher.number}",
-            source_id=voucher.id, created_by=current_user.id,
-        )
-        voucher.journal_entry_id = entry.id
+        _apply_lcv_allocations_and_gl(voucher, invoice, charge_rows, distribute_basis, total_charges)
         db.session.commit()
         flash(f"Landed cost voucher {voucher.number} posted.", "success")
         return redirect(url_for("stock.lcv_view", voucher_id=voucher.id))
@@ -277,11 +234,160 @@ def lcv_new():
     )
 
 
+def _apply_lcv_allocations_and_gl(voucher, invoice, charge_rows, distribute_basis, total_charges):
+    """Apportion the total charges across the invoice's lines, by value or
+    by quantity, and capitalise the result into stock without changing
+    quantity on hand. landed_unit_cost and item.cost_price are cumulative
+    running totals, so this just adds this voucher's own share on top --
+    which is also what makes _reverse_lcv_allocations below safe to do in
+    any order relative to other vouchers on the same invoice: it only
+    ever subtracts the exact delta this voucher itself added. Posts the
+    GL entry (Dr Stock, Cr each charge's supplier) and shared by both
+    lcv_new and lcv_amend."""
+    if distribute_basis == QTY:
+        total_basis = sum((l.qty for l in invoice.lines), Decimal("0"))
+    else:
+        total_basis = sum((l.amount for l in invoice.lines), Decimal("0"))
+
+    for l in invoice.lines:
+        basis_value = l.qty if distribute_basis == QTY else l.amount
+        share = (basis_value / total_basis * total_charges) if total_basis else Decimal("0")
+        additional_unit_cost = (share / l.qty) if l.qty else Decimal("0")
+        new_landed_unit_cost = (l.landed_unit_cost or l.unit_cost) + additional_unit_cost
+        l.landed_unit_cost = new_landed_unit_cost
+
+        stock_service.adjust_stock_value(
+            voucher.company_id, l.item_id, invoice.location_id, share,
+            txn_type="landed_cost", date=voucher.date, source_id=voucher.id,
+        )
+        # nudge the item's last-known cost up by its per-unit share, for future reference
+        item = Item.query.get(l.item_id)
+        item.cost_price = (item.cost_price or Decimal("0")) + additional_unit_cost
+
+        db.session.add(LandedCostAllocation(
+            voucher_id=voucher.id, invoice_line_id=l.id, item_id=l.item_id, qty=l.qty,
+            original_amount=l.amount, allocated_charge=share,
+            additional_unit_cost=additional_unit_cost, new_landed_unit_cost=new_landed_unit_cost,
+        ))
+
+    stock_acct = Account.query.filter_by(company_id=voucher.company_id, control_type=CONTROL_STOCK).first()
+    supplier_ctrl = Account.query.filter_by(company_id=voucher.company_id, control_type=CONTROL_SUPPLIER).first()
+    gl_lines = [gl_service.dr(stock_acct.id, total_charges, memo=f"Landed cost {voucher.number}")]
+    for c in charge_rows:
+        gl_lines.append(gl_service.cr(
+            supplier_ctrl.id, c["amount"], partner_type="supplier", partner_id=c["supplier_id"],
+            memo=f"Landed cost {voucher.number}" + (f" — {c['remarks']}" if c["remarks"] else ""),
+        ))
+    entry = gl_service.post_journal(
+        voucher.company_id, voucher.date, "landed_cost_voucher", gl_lines,
+        narration=voucher.narration or f"Landed cost voucher {voucher.number}",
+        source_id=voucher.id, created_by=voucher.created_by,
+    )
+    voucher.journal_entry_id = entry.id
+
+
+def _reverse_lcv_allocations(voucher):
+    """Unwind exactly what this voucher's own allocations added: subtract
+    each line's additional_unit_cost back out of landed_unit_cost and the
+    item's running cost_price, and reverse the capitalised stock value at
+    that location. This is safe regardless of whether later vouchers have
+    since added further charges on top of the same invoice, because each
+    allocation only ever recorded its own delta -- it never overwrote
+    another voucher's contribution.
+
+    One real limitation: if the stock from this invoice has since been
+    fully (or mostly) sold out of that location, the value being
+    subtracted here was already partly recognised as COGS at the time of
+    those sales. Reversing it now can leave the location's remaining
+    stock value looking low (or, for a fully-depleted item, slightly
+    negative) rather than retroactively correcting that past COGS -- the
+    same kind of post-hoc drift this app already accepts elsewhere with
+    weighted-average costing. It does not corrupt quantities, which this
+    function never touches."""
+    for a in voucher.allocations:
+        line = PurchaseInvoiceLine.query.get(a.invoice_line_id)
+        if line:
+            line.landed_unit_cost = (line.landed_unit_cost or 0) - a.additional_unit_cost
+        stock_service.adjust_stock_value(
+            voucher.company_id, a.item_id, voucher.purchase_invoice.location_id, -a.allocated_charge,
+            txn_type="landed_cost_cancel", date=datetime.utcnow().date(), source_id=voucher.id,
+        )
+        item = Item.query.get(a.item_id)
+        if item:
+            item.cost_price = (item.cost_price or Decimal("0")) - a.additional_unit_cost
+
+    entry = JournalEntry.query.get(voucher.journal_entry_id) if voucher.journal_entry_id else None
+    if entry and not entry.is_reversed:
+        gl_service.reverse_journal(entry, narration=f"Cancel landed cost voucher {voucher.number}", created_by=current_user.id)
+
+
 @bp.route("/landed-cost-vouchers/<int:voucher_id>")
 @login_required
 def lcv_view(voucher_id):
     voucher = LandedCostVoucher.query.filter_by(id=voucher_id, company_id=current_user.company_id).first_or_404()
     return render_template("stock/lcv_view.html", voucher=voucher)
+
+
+@bp.route("/landed-cost-vouchers/<int:voucher_id>/cancel", methods=["POST"])
+@login_required
+def lcv_cancel(voucher_id):
+    require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
+    voucher = LandedCostVoucher.query.filter_by(id=voucher_id, company_id=current_user.company_id).first_or_404()
+    if voucher.status == CANCELLED:
+        flash("This landed cost voucher is already cancelled.", "warning")
+        return redirect(url_for("stock.lcv_view", voucher_id=voucher.id))
+    if not voucher.allocations:
+        flash("This is a legacy single-charge voucher with no allocation records, so it can't be safely cancelled from here.", "danger")
+        return redirect(url_for("stock.lcv_view", voucher_id=voucher.id))
+
+    _reverse_lcv_allocations(voucher)
+    voucher.status = CANCELLED
+    db.session.commit()
+    flash(f"Landed cost voucher {voucher.number} cancelled — stock, cost and GL effects reversed.", "success")
+    return redirect(url_for("stock.lcv_view", voucher_id=voucher.id))
+
+
+@bp.route("/landed-cost-vouchers/<int:voucher_id>/amend", methods=["POST"])
+@login_required
+def lcv_amend(voucher_id):
+    require_role(ROLE_ADMIN, ROLE_WAREHOUSE)
+    original = LandedCostVoucher.query.filter_by(id=voucher_id, company_id=current_user.company_id).first_or_404()
+    if original.status != CANCELLED:
+        flash("Only a cancelled landed cost voucher can be amended.", "danger")
+        return redirect(url_for("stock.lcv_view", voucher_id=original.id))
+    if original.amended_to is not None:
+        flash("This landed cost voucher has already been amended.", "warning")
+        return redirect(url_for("stock.lcv_view", voucher_id=original.id))
+
+    invoice = PurchaseInvoice.query.get(original.purchase_invoice_id)
+    charge_rows = [
+        {"remarks": c.remarks, "supplier_id": c.supplier_id, "amount": c.amount}
+        for c in original.charges
+    ]
+
+    voucher = LandedCostVoucher(
+        company_id=current_user.company_id,
+        number=next_number(LandedCostVoucher, current_user.company_id, "landed_cost_voucher"),
+        date=datetime.utcnow().date(),
+        purchase_invoice_id=original.purchase_invoice_id,
+        distribute_basis=original.distribute_basis,
+        total_charges=original.total_charges,
+        narration=original.narration,
+        created_by=current_user.id,
+        amended_from_id=original.id,
+    )
+    db.session.add(voucher)
+    db.session.flush()
+
+    for c in charge_rows:
+        db.session.add(LandedCostCharge(
+            voucher_id=voucher.id, remarks=c["remarks"], supplier_id=c["supplier_id"], amount=c["amount"],
+        ))
+
+    _apply_lcv_allocations_and_gl(voucher, invoice, charge_rows, original.distribute_basis, original.total_charges)
+    db.session.commit()
+    flash(f"Landed cost voucher {voucher.number} created as amendment of {original.number}.", "success")
+    return redirect(url_for("stock.lcv_view", voucher_id=voucher.id))
 
 
 # ---------------- Stock Reconciliation ----------------

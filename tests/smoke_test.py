@@ -2234,3 +2234,59 @@ with app.app_context():
 print("67c. Amending a cancelled Stock Reconciliation replays the same stock and GL variance effects OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation)")
+
+# ==================== CANCEL/AMEND: LANDED COST VOUCHER ====================
+with app.app_context():
+    from app.models.stock_extra import LandedCostVoucher as _LCV68
+    from app.models.purchase import PurchaseInvoiceLine as _PInvLine68
+
+# A fresh purchase invoice to run the voucher against, isolated from any
+# other LCV activity against item5_id/loc4_id.
+r = post("/purchase/invoices/new", {
+    "supplier_id": str(sup5a_id), "location_id": str(loc4_id), "currency_code": "GBP", "fx_rate": "1",
+    "item_id": [str(item5_id)], "qty": ["20"], "unit_cost": ["5.00"], "vat_rate": ["0"],
+})
+with app.app_context():
+    pinv68 = _PurchaseInvoice5.query.filter_by(company_id=fourth_id).order_by(_PurchaseInvoice5.id.desc()).first()
+    pinv68_id = pinv68.id
+    pinv68_line_id = pinv68.lines[0].id
+
+with app.app_context():
+    from app.models.masters import Item as _Item68
+    item68_cost_before = _Item68.query.get(item5_id).cost_price
+    line68_landed_before = _PInvLine68.query.get(pinv68_line_id).landed_unit_cost
+    bal68_before = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))
+
+r = post("/stock/landed-cost-vouchers/new", {
+    "purchase_invoice_id": str(pinv68_id), "distribute_basis": "amount",
+    "remarks": ["Freight"], "charge_supplier_id": [str(sup5a_id)], "charge_amount": ["10.00"],
+    "narration": "Freight to be cancelled",
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    lcv68 = _LCV68.query.filter_by(company_id=fourth_id).order_by(_LCV68.id.desc()).first()
+    lcv68_id, lcv68_je_id = lcv68.id, lcv68.journal_entry_id
+    assert _Item68.query.get(item5_id).cost_price == item68_cost_before + _D("0.5")  # 10.00 / 20 units
+    assert _PInvLine68.query.get(pinv68_line_id).landed_unit_cost == (line68_landed_before or 0) + _D("0.5")
+    bal68_after_lcv = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))
+    assert bal68_after_lcv[1] == bal68_before[1] + _D("10.00")
+    assert bal68_after_lcv[0] == bal68_before[0]  # qty untouched
+
+r = post(f"/stock/landed-cost-vouchers/{lcv68_id}/cancel", {})
+with app.app_context():
+    assert _LCV68.query.get(lcv68_id).status == _CANCELLED60
+    assert _JournalEntry63.query.get(lcv68_je_id).is_reversed
+    assert _Item68.query.get(item5_id).cost_price == item68_cost_before
+    assert _PInvLine68.query.get(pinv68_line_id).landed_unit_cost == line68_landed_before
+    assert _stock5.current_balance(fourth_id, item5_id, int(loc4_id)) == bal68_before
+print("68a. Cancelling a Landed Cost Voucher reverses its stock value, item cost and GL effects OK")
+
+r = post(f"/stock/landed-cost-vouchers/{lcv68_id}/amend", {})
+with app.app_context():
+    new_lcv68 = _LCV68.query.filter_by(amended_from_id=lcv68_id).first()
+    assert new_lcv68 is not None and new_lcv68.status == _POSTED60
+    assert _Item68.query.get(item5_id).cost_price == item68_cost_before + _D("0.5")
+    assert _PInvLine68.query.get(pinv68_line_id).landed_unit_cost == (line68_landed_before or 0) + _D("0.5")
+print("68b. Amending a cancelled Landed Cost Voucher replays the same allocation and GL effects OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher)")

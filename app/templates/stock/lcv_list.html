@@ -7,7 +7,7 @@
 </div>
 <div class="card"><div class="card-body">
 <table class="table table-sm table-hover">
-  <thead><tr><th>No.</th><th>Date</th><th>Against invoice</th><th>Basis</th><th class="text-end">Total charges</th></tr></thead>
+  <thead><tr><th>No.</th><th>Date</th><th>Against invoice</th><th>Basis</th><th class="text-end">Total charges</th><th>Status</th></tr></thead>
   <tbody>
   {% for v in rows %}
     <tr>
@@ -16,8 +16,12 @@
       <td>{{ v.purchase_invoice.number }}</td>
       <td>{{ (v.distribute_basis or "amount")|capitalize if v.charges else (v.charge_type or "") }}</td>
       <td class="text-end">{{ "%.2f"|format(v.grand_total) }}</td>
+      <td>
+        {% if v.status == "cancelled" %}<span class="badge bg-danger">Cancelled</span>
+        {% else %}<span class="badge bg-success">Submitted</span>{% endif %}
+      </td>
     </tr>
-  {% else %}<tr><td colspan="5" class="text-secondary">No landed cost vouchers yet.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="6" class="text-secondary">No landed cost vouchers yet.</td></tr>{% endfor %}
   </tbody>
 </table>
 </div></div>

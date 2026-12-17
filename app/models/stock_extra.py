@@ -35,15 +35,22 @@ class LandedCostVoucher(db.Model):
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id"), nullable=True)
+    status = db.Column(db.String(20), nullable=False, default=POSTED)
+    amended_from_id = db.Column(db.Integer, db.ForeignKey("landed_cost_vouchers.id"), nullable=True)
 
     purchase_invoice = db.relationship("PurchaseInvoice")
     paid_from_account = db.relationship("Account")
     charges = db.relationship("LandedCostCharge", backref="voucher", cascade="all, delete-orphan")
     allocations = db.relationship("LandedCostAllocation", backref="voucher", cascade="all, delete-orphan")
+    amended_from = db.relationship("LandedCostVoucher", remote_side=[id])
 
     __table_args__ = (
         db.UniqueConstraint("company_id", "number", name="uq_lcv_company_number"),
     )
+
+    @property
+    def amended_to(self):
+        return LandedCostVoucher.query.filter_by(amended_from_id=self.id).first()
 
     @property
     def grand_total(self):

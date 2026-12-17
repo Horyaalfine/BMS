@@ -10,7 +10,22 @@
   <a href="{{ url_for('purchase.invoice_view', invoice_id=voucher.purchase_invoice_id) }}">{{ voucher.purchase_invoice.number }}</a>
   · Distributed by {{ (voucher.distribute_basis or "amount")|capitalize }}
   {% if voucher.narration %} · {{ voucher.narration }}{% endif %}
+  · {% if voucher.status == "cancelled" %}<span class="badge bg-danger">Cancelled</span>{% else %}<span class="badge bg-success">Submitted</span>{% endif %}
 </p>
+
+{% if voucher.status != "cancelled" %}
+  <form method="post" action="{{ url_for('stock.lcv_cancel', voucher_id=voucher.id) }}" class="d-inline mb-3" onsubmit="return confirm('Cancel this landed cost voucher? Its stock, cost and GL effects will be reversed.');">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn btn-sm btn-outline-danger">Cancel</button>
+  </form>
+{% elif voucher.amended_to %}
+  <p class="text-secondary small">Amended ({{ voucher.amended_to.number }})</p>
+{% else %}
+  <form method="post" action="{{ url_for('stock.lcv_amend', voucher_id=voucher.id) }}" class="d-inline mb-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn btn-sm btn-outline-secondary">Amend</button>
+  </form>
+{% endif %}
 
 {% if voucher.charges %}
 <div class="card mb-3"><div class="card-body">
