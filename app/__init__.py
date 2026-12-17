@@ -30,6 +30,7 @@ def create_app(config_class=Config):
     from app.blueprints.general.routes import bp as general_bp
     from app.blueprints.reports.routes import bp as reports_bp
     from app.blueprints.pipeline.routes import bp as pipeline_bp
+    from app.blueprints.ikit_diag.routes import bp as ikit_diag_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(setup_bp)
@@ -42,6 +43,8 @@ def create_app(config_class=Config):
     app.register_blueprint(general_bp, url_prefix="/general")
     app.register_blueprint(reports_bp, url_prefix="/reports")
     app.register_blueprint(pipeline_bp, url_prefix="/pipeline")
+    app.register_blueprint(ikit_diag_bp)
+    csrf.exempt(ikit_diag_bp)
 
     @app.context_processor
     def inject_globals():
