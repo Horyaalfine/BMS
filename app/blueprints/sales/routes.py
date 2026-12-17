@@ -10,7 +10,7 @@ from app.models.gl import JournalEntry, DR
 from app.models.masters import Customer, Item, StockLocation
 from app.models.sales import SalesInvoice, SalesInvoiceLine, Receipt, DRAFT, POSTED, CANCELLED
 from app.models.returns import SalesReturn, SalesReturnLine
-from app.models.pipeline import ProformaInvoice, ProformaInvoiceLine, OPEN, CONVERTED
+from app.models.pipeline import ProformaInvoice, ProformaInvoiceLine, OPEN, CONVERTED, CANCELLED as PIPE_CANCELLED
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES
 from app.services import gl_service, stock_service
 from app.services.numbering import next_number
@@ -975,3 +975,17 @@ def proforma_to_invoice(proforma_id):
     db.session.commit()
     flash(f"Proforma invoice {proforma.number} converted to invoice {invoice.number}.", "success")
     return redirect(url_for("sales.invoice_view", invoice_id=invoice.id))
+
+
+@bp.route("/proformas/<int:proforma_id>/cancel", methods=["POST"])
+@login_required
+def proforma_cancel(proforma_id):
+    require_role(ROLE_ADMIN, ROLE_SALES)
+    proforma = ProformaInvoice.query.filter_by(id=proforma_id, company_id=current_user.company_id).first_or_404()
+    if proforma.status != OPEN:
+        flash("Only an open proforma invoice can be cancelled.", "danger")
+        return redirect(url_for("sales.proforma_view", proforma_id=proforma.id))
+    proforma.status = PIPE_CANCELLED
+    db.session.commit()
+    flash(f"Proforma invoice {proforma.number} cancelled.", "success")
+    return redirect(url_for("sales.proforma_view", proforma_id=proforma.id))

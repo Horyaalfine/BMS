@@ -1093,3 +1093,17 @@ def order_to_invoice(order_id):
     db.session.commit()
     flash(f"Purchase order {po.number} converted to invoice {invoice.number}.", "success")
     return redirect(url_for("purchase.invoice_view", invoice_id=invoice.id))
+
+
+@bp.route("/orders/<int:order_id>/cancel", methods=["POST"])
+@login_required
+def order_cancel(order_id):
+    require_role(ROLE_ADMIN, ROLE_WAREHOUSE, ROLE_ACCOUNTS)
+    po = PurchaseOrder.query.filter_by(id=order_id, company_id=current_user.company_id).first_or_404()
+    if po.status != OPEN:
+        flash("Only an open purchase order can be cancelled.", "danger")
+        return redirect(url_for("purchase.order_view", order_id=po.id))
+    po.status = CANCELLED
+    db.session.commit()
+    flash(f"Purchase order {po.number} cancelled.", "success")
+    return redirect(url_for("purchase.order_view", order_id=po.id))

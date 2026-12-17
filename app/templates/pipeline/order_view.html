@@ -5,7 +5,7 @@
   <h3>Sales Order {{ order.number }}</h3>
   <a href="{{ url_for('pipeline.order_list') }}" class="btn btn-link">← Back</a>
 </div>
-<p class="text-secondary">{{ order.date }} · {{ order.customer.name }} · delivery {{ order.delivery_date or "—" }} · <span class="badge text-bg-{{ 'success' if order.status=='converted' else 'warning' }}">{{ order.status }}</span></p>
+<p class="text-secondary">{{ order.date }} · {{ order.customer.name }} · delivery {{ order.delivery_date or "—" }} · <span class="badge text-bg-{{ 'success' if order.status=='converted' else ('secondary' if order.status=='cancelled' else 'warning') }}">{{ order.status }}</span></p>
 <div class="card"><div class="card-body">
 <table class="table table-sm">
   <thead><tr><th>Item</th><th class="text-end">Qty</th><th class="text-end">Unit Price</th><th class="text-end">VAT%</th><th class="text-end">Amount</th></tr></thead>
@@ -47,6 +47,10 @@
     </div>
   </div>
   <button class="btn btn-success">Convert to Sales Invoice</button>
+</form>
+<form method="post" action="{{ url_for('pipeline.order_cancel', order_id=order.id) }}" class="d-inline" onsubmit="return confirm('Cancel this sales order?');">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="btn btn-outline-danger">Cancel</button>
 </form>
 {% elif order.sales_invoice_id %}
   <a href="{{ url_for('sales.invoice_view', invoice_id=order.sales_invoice_id) }}" class="btn btn-outline-primary">View resulting invoice</a>

@@ -5,7 +5,7 @@
   <h3>Purchase Order {{ po.number }}</h3>
   <a href="{{ url_for('purchase.order_list') }}" class="btn btn-link">← Back</a>
 </div>
-<p class="text-secondary">{{ po.date }} · {{ po.supplier.name }} · expected {{ po.expected_date or "—" }} · <span class="badge text-bg-{{ 'success' if po.status=='converted' else 'warning' }}">{{ po.status }}</span></p>
+<p class="text-secondary">{{ po.date }} · {{ po.supplier.name }} · expected {{ po.expected_date or "—" }} · <span class="badge text-bg-{{ 'success' if po.status=='converted' else ('secondary' if po.status=='cancelled' else 'warning') }}">{{ po.status }}</span></p>
 <div class="card"><div class="card-body">
 <table class="table table-sm">
   <thead><tr><th>Item</th><th class="text-end">Qty</th><th class="text-end">Unit Cost</th><th class="text-end">VAT%</th><th class="text-end">Amount</th></tr></thead>
@@ -35,6 +35,10 @@
   </div>
   <p class="text-secondary small">Add any transport, freight or other landed charges afterwards via a Landed Cost Voucher.</p>
   <button class="btn btn-success">Convert to Purchase Invoice</button>
+</form>
+<form method="post" action="{{ url_for('purchase.order_cancel', order_id=po.id) }}" class="d-inline" onsubmit="return confirm('Cancel this purchase order?');">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="btn btn-outline-danger">Cancel</button>
 </form>
 {% elif po.purchase_invoice_id %}
   <a href="{{ url_for('purchase.invoice_view', invoice_id=po.purchase_invoice_id) }}" class="btn btn-outline-primary">View resulting invoice</a>

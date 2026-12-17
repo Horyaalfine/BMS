@@ -8,7 +8,7 @@ from app.extensions import db
 from app.models.coa import Account, CONTROL_CUSTOMER, CONTROL_BANK, CONTROL_CASH, CONTROL_STOCK
 from app.models.masters import Customer, Item, StockLocation
 from app.models.sales import SalesInvoice, SalesInvoiceLine, POSTED
-from app.models.pipeline import Quotation, QuotationLine, SalesOrder, SalesOrderLine, OPEN, CONVERTED
+from app.models.pipeline import Quotation, QuotationLine, SalesOrder, SalesOrderLine, OPEN, CONVERTED, CANCELLED
 from app.models.tenant import ROLE_ADMIN, ROLE_SALES
 from app.services import gl_service, stock_service
 from app.services.numbering import next_number
@@ -119,6 +119,20 @@ def quotation_to_order(quotation_id):
     db.session.commit()
     flash(f"Sales order {order.number} created from quotation {quote.number}.", "success")
     return redirect(url_for("pipeline.order_view", order_id=order.id))
+
+
+@bp.route("/quotations/<int:quotation_id>/cancel", methods=["POST"])
+@login_required
+@roles_required(ROLE_ADMIN, ROLE_SALES)
+def quotation_cancel(quotation_id):
+    quote = Quotation.query.filter_by(id=quotation_id, company_id=current_user.company_id).first_or_404()
+    if quote.status != OPEN:
+        flash("Only an open quotation can be cancelled.", "danger")
+        return redirect(url_for("pipeline.quotation_view", quotation_id=quote.id))
+    quote.status = CANCELLED
+    db.session.commit()
+    flash(f"Quotation {quote.number} cancelled.", "success")
+    return redirect(url_for("pipeline.quotation_view", quotation_id=quote.id))
 
 
 # ---------------- Sales Order ----------------
@@ -281,3 +295,17 @@ def order_to_invoice(order_id):
     db.session.commit()
     flash(f"Sales order {order.number} converted to invoice {invoice.number}.", "success")
     return redirect(url_for("sales.invoice_view", invoice_id=invoice.id))
+
+
+@bp.route("/orders/<int:order_id>/cancel", methods=["POST"])
+@login_required
+@roles_required(ROLE_ADMIN, ROLE_SALES)
+def order_cancel(order_id):
+    order = SalesOrder.query.filter_by(id=order_id, company_id=current_user.company_id).first_or_404()
+    if order.status != OPEN:
+        flash("Only an open sales order can be cancelled.", "danger")
+        return redirect(url_for("pipeline.order_view", order_id=order.id))
+    order.status = CANCELLED
+    db.session.commit()
+    flash(f"Sales order {order.number} cancelled.", "success")
+    return redirect(url_for("pipeline.order_view", order_id=order.id))

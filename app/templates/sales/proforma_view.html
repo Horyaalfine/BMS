@@ -5,7 +5,7 @@
   <h3>Proforma Invoice {{ proforma.number }}</h3>
   <a href="{{ url_for('sales.proforma_list') }}" class="btn btn-link">← Back</a>
 </div>
-<p class="text-secondary">{{ proforma.date }} · {{ proforma.customer.name }} · valid until {{ proforma.valid_until or "—" }} · <span class="badge text-bg-{{ 'success' if proforma.status=='converted' else 'warning' }}">{{ proforma.status }}</span></p>
+<p class="text-secondary">{{ proforma.date }} · {{ proforma.customer.name }} · valid until {{ proforma.valid_until or "—" }} · <span class="badge text-bg-{{ 'success' if proforma.status=='converted' else ('secondary' if proforma.status=='cancelled' else 'warning') }}">{{ proforma.status }}</span></p>
 <div class="card"><div class="card-body">
 <table class="table table-sm">
   <thead><tr><th>Item</th><th class="text-end">Qty</th><th class="text-end">Unit Price</th><th class="text-end">VAT%</th><th class="text-end">Amount</th></tr></thead>
@@ -51,6 +51,10 @@
     </div>
   </div>
   <button class="btn btn-success">Convert to Sales Invoice</button>
+</form>
+<form method="post" action="{{ url_for('sales.proforma_cancel', proforma_id=proforma.id) }}" class="d-inline" onsubmit="return confirm('Cancel this proforma invoice?');">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="btn btn-outline-danger">Cancel</button>
 </form>
 {% elif proforma.sales_invoice_id %}
   <a href="{{ url_for('sales.invoice_view', invoice_id=proforma.sales_invoice_id) }}" class="btn btn-outline-primary">View resulting invoice</a>

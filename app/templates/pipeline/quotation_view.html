@@ -5,7 +5,7 @@
   <h3>Quotation {{ quote.number }}</h3>
   <a href="{{ url_for('pipeline.quotation_list') }}" class="btn btn-link">← Back</a>
 </div>
-<p class="text-secondary">{{ quote.date }} · {{ quote.customer.name }} · valid until {{ quote.valid_until or "—" }} · <span class="badge text-bg-{{ 'success' if quote.status=='converted' else 'warning' }}">{{ quote.status }}</span></p>
+<p class="text-secondary">{{ quote.date }} · {{ quote.customer.name }} · valid until {{ quote.valid_until or "—" }} · <span class="badge text-bg-{{ 'success' if quote.status=='converted' else ('secondary' if quote.status=='cancelled' else 'warning') }}">{{ quote.status }}</span></p>
 <div class="card"><div class="card-body">
 <table class="table table-sm">
   <thead><tr><th>Item</th><th class="text-end">Qty</th><th class="text-end">Unit Price</th><th class="text-end">VAT%</th><th class="text-end">Amount</th></tr></thead>
@@ -21,9 +21,13 @@
   </tfoot>
 </table>
 {% if quote.status == 'open' %}
-<form method="post" action="{{ url_for('pipeline.quotation_to_order', quotation_id=quote.id) }}">
+<form method="post" action="{{ url_for('pipeline.quotation_to_order', quotation_id=quote.id) }}" class="d-inline">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <button class="btn btn-success">Convert to Sales Order</button>
+</form>
+<form method="post" action="{{ url_for('pipeline.quotation_cancel', quotation_id=quote.id) }}" class="d-inline" onsubmit="return confirm('Cancel this quotation?');">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="btn btn-outline-danger">Cancel</button>
 </form>
 {% endif %}
 </div></div>

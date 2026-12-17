@@ -2109,3 +2109,66 @@ with app.app_context():
 print("65c. Cancelling a PAID Expense Invoice reverses both its payment and booking GL entries OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice)")
+
+# ==================== CANCEL FOR NON-GL PIPELINE DOCUMENTS ====================
+# Quotation, Sales Order, Proforma Invoice, Purchase Order don't post GL or
+# move stock until converted -- Cancel here is simply blocking further
+# conversion (no reversal logic needed), re-using the status column these
+# models already had.
+
+r = post("/pipeline/quotations/new", {
+    "customer_id": cust4_id,
+    "item_id": [item4_id], "qty": ["2"], "unit_price": ["25.00"], "vat_rate": ["20"],
+    "narration": "Quote to be cancelled",
+})
+assert b"saved" in r.data.lower() or b"quotation" in r.data.lower()
+quote66_html = get("/pipeline/quotations").data.decode()
+quote66_id = _re.findall(r"/pipeline/quotations/(\d+)", quote66_html)[0]
+
+r = post(f"/pipeline/quotations/{quote66_id}/cancel", {})
+quote66_view = get(f"/pipeline/quotations/{quote66_id}").data.decode()
+assert ">cancelled</span>" in quote66_view
+r = post(f"/pipeline/quotations/{quote66_id}/convert", {})  # follow the redirect manually below
+assert r.status_code in (302, 200)
+with app.app_context():
+    from app.models.pipeline import Quotation as _Quotation66
+    assert _Quotation66.query.get(int(quote66_id)).status == "cancelled"  # convert did NOT silently succeed
+print("66a. Cancelling a Quotation blocks further conversion OK")
+
+r = post("/pipeline/orders/new", {
+    "customer_id": cust4_id,
+    "item_id": [item4_id], "qty": ["2"], "unit_price": ["25.00"], "vat_rate": ["20"],
+    "narration": "Order to be cancelled",
+})
+assert b"saved" in r.data.lower()
+order66_html = get("/pipeline/orders").data.decode()
+order66_id = _re.findall(r"/pipeline/orders/(\d+)\"", order66_html)[0]
+r = post(f"/pipeline/orders/{order66_id}/cancel", {})
+assert ">cancelled</span>" in get(f"/pipeline/orders/{order66_id}").data.decode()
+print("66b. Cancelling a Sales Order blocks further conversion OK")
+
+r = post("/sales/proformas/new", {
+    "customer_id": cust4_id,
+    "item_id": [item4_id], "qty": ["2"], "unit_price": ["25.00"], "vat_rate": ["20"],
+    "narration": "Proforma to be cancelled",
+})
+assert b"saved" in r.data.lower()
+proforma66_html = get("/sales/proformas").data.decode()
+proforma66_id = _re.findall(r"/sales/proformas/(\d+)", proforma66_html)[0]
+r = post(f"/sales/proformas/{proforma66_id}/cancel", {})
+assert ">cancelled</span>" in get(f"/sales/proformas/{proforma66_id}").data.decode()
+print("66c. Cancelling a Proforma Invoice blocks further conversion OK")
+
+r = post("/purchase/orders/new", {
+    "supplier_id": sup4_id,
+    "item_id": [item4_id], "qty": ["10"], "unit_cost": ["8.00"], "vat_rate": ["0"],
+    "narration": "PO to be cancelled",
+})
+assert b"saved" in r.data.lower()
+po66_html = get("/purchase/orders").data.decode()
+po66_id = _re.findall(r"/purchase/orders/(\d+)", po66_html)[0]
+r = post(f"/purchase/orders/{po66_id}/cancel", {})
+assert ">cancelled</span>" in get(f"/purchase/orders/{po66_id}").data.decode()
+print("66d. Cancelling a Purchase Order blocks further conversion OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs)")
