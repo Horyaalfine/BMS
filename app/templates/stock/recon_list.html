@@ -7,11 +7,33 @@
 </div>
 <div class="card"><div class="card-body">
 <table class="table table-sm table-hover">
-  <thead><tr><th>No.</th><th>Date</th><th>Location</th><th>Lines adjusted</th></tr></thead>
+  <thead><tr><th>No.</th><th>Date</th><th>Location</th><th>Lines adjusted</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {% for r in rows %}
-    <tr><td>{{ r.number }}</td><td>{{ r.date }}</td><td>{{ r.location.name }}</td><td>{{ r.lines|length }}</td></tr>
-  {% else %}<tr><td colspan="4" class="text-secondary">No stock reconciliations yet.</td></tr>{% endfor %}
+    <tr>
+      <td>{{ r.number }}{% if r.amended_from_id %} <span class="text-secondary small">(amendment)</span>{% endif %}</td>
+      <td>{{ r.date }}</td><td>{{ r.location.name }}</td><td>{{ r.lines|length }}</td>
+      <td>
+        {% if r.status == "cancelled" %}<span class="badge bg-danger">Cancelled</span>
+        {% else %}<span class="badge bg-success">Submitted</span>{% endif %}
+      </td>
+      <td class="text-end">
+        {% if r.status != "cancelled" %}
+          <form method="post" action="{{ url_for('stock.recon_cancel', recon_id=r.id) }}" class="d-inline" onsubmit="return confirm('Cancel this stock reconciliation? Stock and GL effects will be reversed.');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-outline-danger">Cancel</button>
+          </form>
+        {% elif r.amended_to %}
+          <span class="text-secondary small">Amended ({{ r.amended_to.number }})</span>
+        {% else %}
+          <form method="post" action="{{ url_for('stock.recon_amend', recon_id=r.id) }}" class="d-inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-outline-secondary">Amend</button>
+          </form>
+        {% endif %}
+      </td>
+    </tr>
+  {% else %}<tr><td colspan="6" class="text-secondary">No stock reconciliations yet.</td></tr>{% endfor %}
   </tbody>
 </table>
 </div></div>

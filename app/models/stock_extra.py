@@ -1,5 +1,6 @@
 from datetime import datetime
 from app.extensions import db
+from app.models.sales import POSTED, CANCELLED
 
 
 AMOUNT = "amount"
@@ -101,13 +102,20 @@ class StockReconciliation(db.Model):
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     journal_entry_id = db.Column(db.Integer, db.ForeignKey("journal_entries.id"), nullable=True)
+    status = db.Column(db.String(20), nullable=False, default=POSTED)
+    amended_from_id = db.Column(db.Integer, db.ForeignKey("stock_reconciliations.id"), nullable=True)
 
     location = db.relationship("StockLocation")
     lines = db.relationship("StockReconciliationLine", backref="reconciliation", cascade="all, delete-orphan")
+    amended_from = db.relationship("StockReconciliation", remote_side=[id])
 
     __table_args__ = (
         db.UniqueConstraint("company_id", "number", name="uq_recon_company_number"),
     )
+
+    @property
+    def amended_to(self):
+        return StockReconciliation.query.filter_by(amended_from_id=self.id).first()
 
 
 class StockReconciliationLine(db.Model):

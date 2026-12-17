@@ -7,11 +7,25 @@
 </div>
 <div class="card"><div class="card-body">
 <table class="table table-sm table-hover">
-  <thead><tr><th>No.</th><th>Date</th><th>From</th><th>To</th></tr></thead>
+  <thead><tr><th>No.</th><th>Date</th><th>From</th><th>To</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {% for t in rows %}
-    <tr><td>{{ t.number }}</td><td>{{ t.date }}</td><td>{{ t.from_location.name }}</td><td>{{ t.to_location.name }}</td></tr>
-  {% else %}<tr><td colspan="4" class="text-secondary">No transfers yet.</td></tr>{% endfor %}
+    <tr>
+      <td>{{ t.number }}</td><td>{{ t.date }}</td><td>{{ t.from_location.name }}</td><td>{{ t.to_location.name }}</td>
+      <td>
+        {% if t.status == "cancelled" %}<span class="badge bg-danger">Cancelled</span>
+        {% else %}<span class="badge bg-success">Submitted</span>{% endif %}
+      </td>
+      <td class="text-end">
+        {% if t.status != "cancelled" %}
+          <form method="post" action="{{ url_for('stock.transfer_cancel', transfer_id=t.id) }}" class="d-inline" onsubmit="return confirm('Cancel this stock transfer? Stock will be moved back.');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-outline-danger">Cancel</button>
+          </form>
+        {% endif %}
+      </td>
+    </tr>
+  {% else %}<tr><td colspan="6" class="text-secondary">No transfers yet.</td></tr>{% endfor %}
   </tbody>
 </table>
 </div></div>

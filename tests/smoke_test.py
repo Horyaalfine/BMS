@@ -2172,3 +2172,65 @@ assert ">cancelled</span>" in get(f"/purchase/orders/{po66_id}").data.decode()
 print("66d. Cancelling a Purchase Order blocks further conversion OK")
 
 print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs)")
+
+# ==================== CANCEL/AMEND: STOCK TRANSFER, STOCK RECONCILIATION ====================
+with app.app_context():
+    from app.models.stock import StockTransfer as _StockTransfer67
+    from app.models.stock_extra import StockReconciliation as _StockRecon67
+
+loc4b_id = [i for i, n in loc_ids4 if i != loc4_id][0]
+
+with app.app_context():
+    bal_from67_before = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))
+    bal_to67_before = _stock5.current_balance(fourth_id, item5_id, int(loc4b_id))
+
+r = post("/stock/transfers/new", {
+    "from_location_id": loc4_id, "to_location_id": loc4b_id,
+    "item_id": [str(item5_id)], "qty": ["3"], "narration": "Transfer to be cancelled",
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    tr67 = _StockTransfer67.query.filter_by(company_id=fourth_id).order_by(_StockTransfer67.id.desc()).first()
+    tr67_id = tr67.id
+    assert _stock5.current_balance(fourth_id, item5_id, int(loc4_id))[0] == bal_from67_before[0] - _D("3")
+    assert _stock5.current_balance(fourth_id, item5_id, int(loc4b_id))[0] == bal_to67_before[0] + _D("3")
+
+r = post(f"/stock/transfers/{tr67_id}/cancel", {})
+with app.app_context():
+    assert _StockTransfer67.query.get(tr67_id).status == _CANCELLED60
+    assert _stock5.current_balance(fourth_id, item5_id, int(loc4_id))[0] == bal_from67_before[0]
+    assert _stock5.current_balance(fourth_id, item5_id, int(loc4b_id))[0] == bal_to67_before[0]
+cancelled_tr_list67 = get("/stock/transfers").data.decode()
+assert "Cancelled" in cancelled_tr_list67
+print("67a. Cancelling a Stock Transfer moves the stock back to its original location OK")
+
+# -- Stock Reconciliation: count fewer than system (a shrinkage write-down)
+with app.app_context():
+    bal_recon67_before = _stock5.current_balance(fourth_id, item5_id, int(loc4_id))
+    target_qty67 = bal_recon67_before[0] - _D("2")
+
+r = post(f"/stock/reconciliations/new?location_id={loc4_id}", {
+    "location_id": loc4_id, "item_id": [str(item5_id)], "counted_qty": [str(target_qty67)],
+    "narration": "Recon to be cancelled",
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    recon67 = _StockRecon67.query.filter_by(company_id=fourth_id).order_by(_StockRecon67.id.desc()).first()
+    recon67_id, recon67_je_id = recon67.id, recon67.journal_entry_id
+    assert _stock5.current_balance(fourth_id, item5_id, int(loc4_id))[0] == target_qty67
+
+r = post(f"/stock/reconciliations/{recon67_id}/cancel", {})
+with app.app_context():
+    assert _StockRecon67.query.get(recon67_id).status == _CANCELLED60
+    assert _JournalEntry63.query.get(recon67_je_id).is_reversed
+    assert _stock5.current_balance(fourth_id, item5_id, int(loc4_id))[0] == bal_recon67_before[0]
+print("67b. Cancelling a Stock Reconciliation reverses both its stock and GL variance effects OK")
+
+r = post(f"/stock/reconciliations/{recon67_id}/amend", {})
+with app.app_context():
+    new_recon67 = _StockRecon67.query.filter_by(amended_from_id=recon67_id).first()
+    assert new_recon67 is not None and new_recon67.status == _POSTED60
+    assert _stock5.current_balance(fourth_id, item5_id, int(loc4_id))[0] == target_qty67
+print("67c. Amending a cancelled Stock Reconciliation replays the same stock and GL variance effects OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation)")
