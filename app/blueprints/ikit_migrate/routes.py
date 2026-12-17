@@ -29,6 +29,83 @@ def _dec(value):
         return Decimal("0")
 
 
+@bp.route("/wipe", methods=["POST"])
+def wipe():
+    """Delete the "maskan-plumbers-co" company entirely, so /run can create
+    it fresh. Refuses if it has any real transactions (sales/purchase
+    invoices, journal entries, stock movements) -- this is only meant to
+    clear out throwaway test setup (a few masters/accounts, no postings)."""
+    token = request.args.get("token") or request.headers.get("X-Migration-Token")
+    expected = os.environ.get("IKIT_MIGRATION_TOKEN")
+    if not expected or token != expected:
+        return jsonify({"error": "forbidden"}), 403
+
+    from app.models.tenant import Company, Subsidiary, User
+    from app.models.gl import JournalEntry
+    from app.models.stock import StockLedgerEntry
+
+    company = Company.query.filter_by(slug="maskan-plumbers-co").first()
+    if not company:
+        return jsonify({"error": "no such company"}), 404
+
+    je_count = JournalEntry.query.filter_by(company_id=company.id).count()
+    sle_count = StockLedgerEntry.query.filter_by(company_id=company.id).count()
+    if je_count or sle_count:
+        return jsonify({
+            "error": "refusing to wipe: real postings exist",
+            "journal_entries": je_count,
+            "stock_ledger_entries": sle_count,
+        }), 409
+
+    cid = company.id
+    from app.models.tax import TaxTemplate, TaxTemplateComponent
+    from app.models.masters import (
+        Currency, ExchangeRate, StockLocation, ItemGroup, ItemAttribute, ItemAttributeValue,
+        ItemTemplateAttribute, ItemVariantAttribute, Item, ItemBarcode, Customer, Supplier,
+        Depositor, Shareholder,
+    )
+    from app.models.coa import Account
+
+    db.session.query(TaxTemplateComponent).filter(
+        TaxTemplateComponent.template_id.in_(
+            db.session.query(TaxTemplate.id).filter_by(company_id=cid)
+        )
+    ).delete(synchronize_session=False)
+    TaxTemplate.query.filter_by(company_id=cid).delete(synchronize_session=False)
+
+    ItemBarcode.query.filter_by(company_id=cid).delete(synchronize_session=False)
+    ItemVariantAttribute.query.filter(
+        ItemVariantAttribute.item_id.in_(db.session.query(Item.id).filter_by(company_id=cid))
+    ).delete(synchronize_session=False)
+    ItemTemplateAttribute.query.filter(
+        ItemTemplateAttribute.item_id.in_(db.session.query(Item.id).filter_by(company_id=cid))
+    ).delete(synchronize_session=False)
+    Item.query.filter_by(company_id=cid).update({"variant_of_id": None}, synchronize_session=False)
+    Item.query.filter_by(company_id=cid).delete(synchronize_session=False)
+    ItemAttributeValue.query.filter(
+        ItemAttributeValue.attribute_id.in_(db.session.query(ItemAttribute.id).filter_by(company_id=cid))
+    ).delete(synchronize_session=False)
+    ItemAttribute.query.filter_by(company_id=cid).delete(synchronize_session=False)
+    ItemGroup.query.filter_by(company_id=cid).delete(synchronize_session=False)
+
+    Customer.query.filter_by(company_id=cid).delete(synchronize_session=False)
+    Supplier.query.filter_by(company_id=cid).delete(synchronize_session=False)
+    Depositor.query.filter_by(company_id=cid).delete(synchronize_session=False)
+    Shareholder.query.filter_by(company_id=cid).delete(synchronize_session=False)
+
+    StockLocation.query.filter_by(company_id=cid).delete(synchronize_session=False)
+    ExchangeRate.query.filter_by(company_id=cid).delete(synchronize_session=False)
+    Currency.query.filter_by(company_id=cid).delete(synchronize_session=False)
+    Account.query.filter_by(company_id=cid).delete(synchronize_session=False)
+
+    User.query.filter_by(company_id=cid).delete(synchronize_session=False)
+    Subsidiary.query.filter_by(company_id=cid).delete(synchronize_session=False)
+    db.session.delete(company)
+    db.session.commit()
+
+    return jsonify({"wiped_company_id": cid})
+
+
 @bp.route("/run", methods=["POST"])
 def run():
     token = request.args.get("token") or request.headers.get("X-Migration-Token")
