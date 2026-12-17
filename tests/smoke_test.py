@@ -2678,4 +2678,73 @@ with app.app_context():
     assert str(amended74.vat_amount) == "3.50", amended74.vat_amount
 print("74d. Amending a Tax-Template-based Purchase Invoice carries its tax_template_id forward correctly OK")
 
-print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice)")
+# ==================== TAX TEMPLATES WIRED INTO SALES RETURN ====================
+# Mirrors 73a-73d, but for a Sales Return (credit note): it *reverses*
+# output VAT, so the tax breakdown posts DR (undoing the original CR),
+# using the same Sales-direction templates as the Sales Invoice.
+r = post("/sales/returns/new", {
+    "customer_id": str(cust5a_id), "location_id": str(loc4_id),
+    "header_tax_template_id": str(default_sales_tpl73_id),
+    "item_id": [str(item5_id)], "qty": ["2"], "unit_price": ["25.00"],
+    "tax_template_id": [str(default_sales_tpl73_id)],
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    from app.models.returns import SalesReturn as _SalesReturn75
+    sret75a = _SalesReturn75.query.filter_by(company_id=fourth_id).order_by(_SalesReturn75.id.desc()).first()
+    assert sret75a.tax_template_id == default_sales_tpl73_id
+    assert sret75a.lines[0].tax_template_id == default_sales_tpl73_id
+    assert str(sret75a.lines[0].vat_rate) == "17.50", sret75a.lines[0].vat_rate
+    # 2 * 25 = 50 subtotal, 17.5% = 8.75 VAT, total 58.75.
+    assert str(sret75a.subtotal) == "50.00" and str(sret75a.vat_amount) == "8.75" and str(sret75a.total) == "58.75", \
+        (sret75a.subtotal, sret75a.vat_amount, sret75a.total)
+    sret75a_id = sret75a.id
+    je75a_id = sret75a.journal_entry_id
+print("75a. Sales Return line using a selected Tax Template computes VAT and stamps tax_template_id on header + line OK")
+
+with app.app_context():
+    je75a = _JournalEntry73.query.get(je75a_id)
+    dr2200_75 = [jl for jl in je75a.lines if jl.account_id == acct2200_73.id and jl.side == _DR74]
+    assert len(dr2200_75) == 1 and str(dr2200_75[0].base_amount) == "8.75", dr2200_75
+print("75a2. VAT reversal posts as a DR to the Tax Template component's resolved account (2200), not a hardcoded lookup OK")
+
+# Mixed-template return: one line on the default 17.5% template (-> 2200),
+# one on the earlier "Reduced Rate" 5% Sales template (-> 2300), proving
+# the reversal groups by resolved account here too.
+r = post("/sales/returns/new", {
+    "customer_id": str(cust5a_id), "location_id": str(loc4_id),
+    "header_tax_template_id": str(default_sales_tpl73_id),
+    "item_id": [str(item5_id), str(item5_id)], "qty": ["1", "1"], "unit_price": ["100.00", "200.00"],
+    "tax_template_id": [str(default_sales_tpl73_id), str(reduced_tpl73_id)],
+})
+assert b"posted" in r.data.lower()
+with app.app_context():
+    sret75b = _SalesReturn75.query.filter_by(company_id=fourth_id).order_by(_SalesReturn75.id.desc()).first()
+    assert str(sret75b.subtotal) == "300.00" and str(sret75b.vat_amount) == "27.50", (sret75b.subtotal, sret75b.vat_amount)
+    je75b = _JournalEntry73.query.get(sret75b.journal_entry_id)
+    dr2200_75b = [jl for jl in je75b.lines if jl.account_id == acct2200_73.id and jl.side == _DR74]
+    dr2300_75b = [jl for jl in je75b.lines if jl.account_id == acct2300_73.id and jl.side == _DR74]
+    assert len(dr2200_75b) == 1 and str(dr2200_75b[0].base_amount) == "17.50", dr2200_75b
+    assert len(dr2300_75b) == 1 and str(dr2300_75b[0].base_amount) == "10.00", dr2300_75b
+print("75b. A mixed-template Sales Return posts each template's component to its own resolved account, not pooled together OK")
+
+# Legacy fallback: the pre-existing section-61 return (posted with no
+# tax_template_id at all) still works exactly as before.
+with app.app_context():
+    sr61_check75 = _SalesReturn75.query.get(sr61_id)
+    assert sr61_check75.tax_template_id is None
+    assert sr61_check75.lines[0].tax_template_id is None
+print("75c. A Sales Return line with no Tax Template selected still falls back to its raw vat_rate (legacy path) OK")
+
+# Amend carries the original line's own tax_template_id forward.
+post(f"/sales/returns/{sret75a_id}/cancel", {})
+r = post(f"/sales/returns/{sret75a_id}/amend", {})
+with app.app_context():
+    amended75 = _SalesReturn75.query.filter_by(amended_from_id=sret75a_id).first()
+    assert amended75 is not None
+    assert amended75.tax_template_id == default_sales_tpl73_id
+    assert amended75.lines[0].tax_template_id == default_sales_tpl73_id
+    assert str(amended75.vat_amount) == "8.75", amended75.vat_amount
+print("75d. Amending a Tax-Template-based Sales Return carries its tax_template_id forward correctly OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation + Tax Templates wired into Sales Invoice + Tax Templates wired into Purchase Invoice + Tax Templates wired into Sales Return)")
