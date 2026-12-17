@@ -28,3 +28,4 @@ from app.models.stock_extra import (  # noqa
     StockReconciliation, StockReconciliationLine,
 )
 from app.models.dc_book import DeliveryChallan, DeliveryChallanLine  # noqa
+from app.models.tax import TaxTemplate, TaxTemplateComponent  # noqa

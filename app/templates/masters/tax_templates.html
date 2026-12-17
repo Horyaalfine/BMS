@@ -1,0 +1,107 @@
+{% extends "shared/base.html" %}
+{% block title %}Tax Templates{% endblock %}
+{% block content %}
+<h3 class="mb-3">Tax Templates</h3>
+<p class="text-secondary small">
+  A named, reusable tax definition (e.g. "Standard Rate", "Zero Rated", "Exempt") -- selected at document
+  header level to default every line's tax. Each component posts its own rate to its own GL account code,
+  so VAT output/input stay correctly separated for reporting instead of pooling into one account. Sales
+  templates default new Sales Invoices/Orders/Quotations; Purchase templates default new Purchase
+  Invoices/Orders.
+</p>
+<div class="row g-3">
+  <div class="col-md-4">
+    <div class="card"><div class="card-body">
+      <h6>New tax template</h6>
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-2"><label class="form-label small">Name</label><input name="name" class="form-control form-control-sm" placeholder="e.g. Zero Rated" required></div>
+        <div class="mb-2">
+          <label class="form-label small">Direction</label>
+          <select name="direction" class="form-select form-select-sm">
+            <option value="sales">Sales (Output Tax)</option>
+            <option value="purchase">Purchase (Input Tax)</option>
+          </select>
+        </div>
+        <div class="form-check mb-2">
+          <input type="checkbox" name="is_default" class="form-check-input" id="tt_default">
+          <label class="form-check-label small" for="tt_default">Make this the default for new documents</label>
+        </div>
+        <label class="form-label small mb-1">Components</label>
+        <div class="form-text small mb-1">Almost always just one row (e.g. "VAT"). An existing Chart of Accounts code, e.g. 2200.</div>
+        <table class="table table-sm mb-2">
+          <thead><tr><th>Name</th><th>Rate %</th><th>Account code</th></tr></thead>
+          <tbody>
+            {% for _ in range(3) %}
+            <tr>
+              <td><input name="comp_name" class="form-control form-control-sm" placeholder="VAT"></td>
+              <td><input name="comp_rate" class="form-control form-control-sm" placeholder="20.00"></td>
+              <td><input name="comp_account_code" class="form-control form-control-sm" placeholder="2200"></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <button class="btn btn-primary btn-sm w-100">Save</button>
+      </form>
+    </div></div>
+  </div>
+  <div class="col-md-8">
+    <div class="card mb-3"><div class="card-body">
+      <h6>Sales (Output Tax)</h6>
+      <table class="table table-sm">
+        <thead><tr><th>Name</th><th>Components</th><th>Total %</th><th>Default</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+        {% for t in sales_rows %}
+          <tr class="{{ 'text-secondary' if not t.is_active }}">
+            <td>{{ t.name }}</td>
+            <td>{% for c in t.components %}<span class="badge bg-light text-dark border me-1">{{ c.name }} {{ c.rate }}% &rarr; {{ c.account_code }}</span>{% endfor %}</td>
+            <td>{{ t.total_rate }}%</td>
+            <td>{% if t.is_default %}<span class="badge bg-primary">Default</span>{% elif t.is_active %}
+              <form method="post" action="{{ url_for('masters.tax_template_set_default', template_id=t.id) }}" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn-link btn-sm p-0">Set default</button>
+              </form>
+            {% endif %}</td>
+            <td>{% if t.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-secondary">Inactive</span>{% endif %}</td>
+            <td class="text-nowrap">
+              <form method="post" action="{{ url_for('masters.tax_template_toggle_active', template_id=t.id) }}" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn-outline-secondary btn-sm">{{ "Deactivate" if t.is_active else "Activate" }}</button>
+              </form>
+            </td>
+          </tr>
+        {% else %}<tr><td colspan="6" class="text-secondary">No sales tax templates yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div></div>
+    <div class="card"><div class="card-body">
+      <h6>Purchase (Input Tax)</h6>
+      <table class="table table-sm">
+        <thead><tr><th>Name</th><th>Components</th><th>Total %</th><th>Default</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+        {% for t in purchase_rows %}
+          <tr class="{{ 'text-secondary' if not t.is_active }}">
+            <td>{{ t.name }}</td>
+            <td>{% for c in t.components %}<span class="badge bg-light text-dark border me-1">{{ c.name }} {{ c.rate }}% &rarr; {{ c.account_code }}</span>{% endfor %}</td>
+            <td>{{ t.total_rate }}%</td>
+            <td>{% if t.is_default %}<span class="badge bg-primary">Default</span>{% elif t.is_active %}
+              <form method="post" action="{{ url_for('masters.tax_template_set_default', template_id=t.id) }}" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn-link btn-sm p-0">Set default</button>
+              </form>
+            {% endif %}</td>
+            <td>{% if t.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-secondary">Inactive</span>{% endif %}</td>
+            <td class="text-nowrap">
+              <form method="post" action="{{ url_for('masters.tax_template_toggle_active', template_id=t.id) }}" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn-outline-secondary btn-sm">{{ "Deactivate" if t.is_active else "Activate" }}</button>
+              </form>
+            </td>
+          </tr>
+        {% else %}<tr><td colspan="6" class="text-secondary">No purchase tax templates yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

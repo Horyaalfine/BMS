@@ -10,6 +10,7 @@ from app.models.masters import (
     Item, ItemGroup, ItemAttribute, ItemAttributeValue, ItemTemplateAttribute, ItemVariantAttribute,
     Customer, Supplier, Depositor, Shareholder, StockLocation,
 )
+from app.models.tax import TaxTemplate, TaxTemplateComponent, SALES, PURCHASE
 from app.models.tenant import ROLE_ADMIN, ROLE_ACCOUNTS, ROLE_SALES, ROLE_WAREHOUSE
 from app.services import gl_service, subsidiary_service
 from app.services.gl_service import partner_balance
@@ -657,3 +658,97 @@ def locations():
     # A warehouse belongs to one subsidiary's books; show this subsidiary's own.
     rows = StockLocation.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id()).all()
     return render_template("masters/locations.html", rows=rows)
+
+
+# ---------- Tax Templates ----------
+def _default_sales_tax_template(company_id):
+    return TaxTemplate.query.filter_by(company_id=company_id, direction=SALES, is_default=True, is_active=True).first()
+
+
+def _default_purchase_tax_template(company_id):
+    return TaxTemplate.query.filter_by(company_id=company_id, direction=PURCHASE, is_default=True, is_active=True).first()
+
+
+def _active_tax_templates(company_id, direction):
+    return (
+        TaxTemplate.query.filter_by(company_id=company_id, direction=direction, is_active=True)
+        .order_by(TaxTemplate.name).all()
+    )
+
+
+@bp.route("/tax-templates", methods=["GET", "POST"])
+@login_required
+def tax_templates():
+    if request.method == "POST":
+        require_role(ROLE_ADMIN, ROLE_ACCOUNTS)
+        name = request.form.get("name", "").strip()
+        direction = request.form.get("direction", SALES)
+        make_default = request.form.get("is_default") == "on"
+        comp_names = request.form.getlist("comp_name")
+        comp_rates = request.form.getlist("comp_rate")
+        comp_codes = request.form.getlist("comp_account_code")
+
+        components = []
+        for n, r, c in zip(comp_names, comp_rates, comp_codes):
+            n, c = n.strip(), c.strip()
+            if not n and not c:
+                continue
+            if not n or not c:
+                flash("Each tax component needs both a name and a GL account code.", "danger")
+                return redirect(url_for("masters.tax_templates"))
+            components.append((n, _dec(r), c))
+
+        if direction not in (SALES, PURCHASE):
+            flash("Invalid direction.", "danger")
+        elif not name:
+            flash("Tax Template name is required.", "danger")
+        elif not components:
+            flash("Add at least one tax component (name, rate, GL account code).", "danger")
+        elif TaxTemplate.query.filter_by(company_id=current_user.company_id, direction=direction, name=name).first():
+            flash(f"A {direction} tax template named '{name}' already exists.", "danger")
+        else:
+            if make_default:
+                TaxTemplate.query.filter_by(
+                    company_id=current_user.company_id, direction=direction, is_default=True
+                ).update({"is_default": False})
+            tpl = TaxTemplate(company_id=current_user.company_id, name=name, direction=direction, is_default=make_default)
+            db.session.add(tpl)
+            db.session.flush()
+            for seq, (n, rate, code) in enumerate(components, start=1):
+                db.session.add(TaxTemplateComponent(template_id=tpl.id, name=n, rate=rate, account_code=code, sequence=seq))
+            db.session.commit()
+            flash(f"Tax Template '{name}' saved.", "success")
+        return redirect(url_for("masters.tax_templates"))
+
+    sales_rows = _active_tax_templates(current_user.company_id, SALES) + \
+        TaxTemplate.query.filter_by(company_id=current_user.company_id, direction=SALES, is_active=False).order_by(TaxTemplate.name).all()
+    purchase_rows = _active_tax_templates(current_user.company_id, PURCHASE) + \
+        TaxTemplate.query.filter_by(company_id=current_user.company_id, direction=PURCHASE, is_active=False).order_by(TaxTemplate.name).all()
+    return render_template("masters/tax_templates.html", sales_rows=sales_rows, purchase_rows=purchase_rows)
+
+
+@bp.route("/tax-templates/<int:template_id>/toggle-active", methods=["POST"])
+@login_required
+def tax_template_toggle_active(template_id):
+    require_role(ROLE_ADMIN, ROLE_ACCOUNTS)
+    tpl = TaxTemplate.query.filter_by(id=template_id, company_id=current_user.company_id).first_or_404()
+    tpl.is_active = not tpl.is_active
+    if not tpl.is_active and tpl.is_default:
+        tpl.is_default = False
+    db.session.commit()
+    flash(f"{tpl.name} is now {'active' if tpl.is_active else 'inactive'}.", "success")
+    return redirect(url_for("masters.tax_templates"))
+
+
+@bp.route("/tax-templates/<int:template_id>/set-default", methods=["POST"])
+@login_required
+def tax_template_set_default(template_id):
+    require_role(ROLE_ADMIN, ROLE_ACCOUNTS)
+    tpl = TaxTemplate.query.filter_by(id=template_id, company_id=current_user.company_id, is_active=True).first_or_404()
+    TaxTemplate.query.filter_by(
+        company_id=current_user.company_id, direction=tpl.direction, is_default=True
+    ).update({"is_default": False})
+    tpl.is_default = True
+    db.session.commit()
+    flash(f"{tpl.name} is now the default {tpl.direction} tax template.", "success")
+    return redirect(url_for("masters.tax_templates"))

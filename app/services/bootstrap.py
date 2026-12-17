@@ -2,6 +2,7 @@ from app.extensions import db
 from app.models.tenant import Company, User, Subsidiary, ROLE_ADMIN
 from app.models.coa import Account, default_chart_of_accounts
 from app.models.masters import Currency, StockLocation
+from app.models.tax import TaxTemplate, TaxTemplateComponent, SALES, PURCHASE
 
 
 def create_company(name, slug, base_currency, admin_name, admin_email, admin_password, vat_rate=0):
@@ -22,6 +23,7 @@ def create_company(name, slug, base_currency, admin_name, admin_email, admin_pas
     seed_chart_of_accounts(company.id, subsidiary.id)
     seed_default_currencies(company.id, base_currency)
     seed_default_locations(company.id, subsidiary.id)
+    seed_default_tax_templates(company.id, vat_rate)
 
     admin = User(
         company_id=company.id,
@@ -70,6 +72,27 @@ def seed_default_currencies(company_id, base_currency):
 def seed_default_locations(company_id, subsidiary_id):
     db.session.add(StockLocation(company_id=company_id, subsidiary_id=subsidiary_id, name="Main Warehouse", type=StockLocation.WAREHOUSE))
     db.session.add(StockLocation(company_id=company_id, subsidiary_id=subsidiary_id, name="Retail Outlet", type=StockLocation.OUTLET))
+
+
+def seed_default_tax_templates(company_id, vat_rate):
+    """One default Sales template and one default Purchase template,
+    both named "Standard Rate" and carrying the company's own
+    registration-time VAT rate, posting to the same accounts ("2200" /
+    "1300") the system already hardcoded -- so a single-rate business
+    sees no change in behaviour, just a named, editable template behind
+    it instead of a raw number. TaxTemplate is a company-level shared
+    master (like Item/Customer) -- not reseeded per subsidiary; the
+    account_code is resolved within whichever subsidiary is active at
+    posting time."""
+    sales = TaxTemplate(company_id=company_id, name="Standard Rate", direction=SALES, is_default=True)
+    db.session.add(sales)
+    db.session.flush()
+    db.session.add(TaxTemplateComponent(template_id=sales.id, name="VAT", rate=vat_rate, account_code="2200", sequence=1))
+
+    purchase = TaxTemplate(company_id=company_id, name="Standard Rate", direction=PURCHASE, is_default=True)
+    db.session.add(purchase)
+    db.session.flush()
+    db.session.add(TaxTemplateComponent(template_id=purchase.id, name="VAT", rate=vat_rate, account_code="1300", sequence=1))
 
 
 def seed_subsidiary(company_id, parent_subsidiary, name, code):

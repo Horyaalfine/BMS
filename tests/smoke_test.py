@@ -451,6 +451,18 @@ with app.app_context():
     fourth_sub_id = _subservice4.root_subsidiary(fourth_id).id
 print("38a. Company VAT rate set at registration OK")
 
+with app.app_context():
+    from app.models.tax import TaxTemplate as _TaxTemplate38, SALES as _SALES38, PURCHASE as _PURCHASE38
+    sales_tpl38 = _TaxTemplate38.query.filter_by(company_id=fourth_id, direction=_SALES38, is_default=True).first()
+    purchase_tpl38 = _TaxTemplate38.query.filter_by(company_id=fourth_id, direction=_PURCHASE38, is_default=True).first()
+    assert sales_tpl38 is not None and sales_tpl38.name == "Standard Rate", sales_tpl38
+    assert str(sales_tpl38.total_rate) == "17.50", sales_tpl38.total_rate
+    assert len(sales_tpl38.components) == 1 and sales_tpl38.components[0].account_code == "2200"
+    assert purchase_tpl38 is not None
+    assert str(purchase_tpl38.total_rate) == "17.50", purchase_tpl38.total_rate
+    assert purchase_tpl38.components[0].account_code == "1300"
+print("38a2. Registering a company auto-seeds its default Sales/Purchase Tax Templates from its VAT rate OK")
+
 r = get("/setup/startup")
 r = post("/setup/startup", {})  # skip wizard
 
@@ -2455,4 +2467,33 @@ print("71c. AR aging is scoped per subsidiary for a shared customer, not merged 
 
 r = post("/setup/subsidiaries/switch", {"subsidiary_id": str(main_sub69.id)})
 
-print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports)")
+# ==================== TAX TEMPLATES (MASTERS CRUD) ====================
+r = post("/masters/tax-templates", {
+    "name": "Zero Rated", "direction": "sales",
+    "comp_name": ["VAT"], "comp_rate": ["0"], "comp_account_code": ["2200"],
+})
+assert b"Zero Rated" in r.data
+with app.app_context():
+    from app.models.tax import TaxTemplate as _TaxTemplate72
+    zero_tpl72 = _TaxTemplate72.query.filter_by(company_id=fourth_id, direction="sales", name="Zero Rated").first()
+    assert zero_tpl72 is not None and not zero_tpl72.is_default
+    assert str(zero_tpl72.total_rate) == "0.00", zero_tpl72.total_rate
+    zero_tpl72_id = zero_tpl72.id
+print("72a. Adding a new Tax Template with its components OK")
+
+r = post(f"/masters/tax-templates/{zero_tpl72_id}/set-default", {})
+with app.app_context():
+    sales_default72 = _TaxTemplate72.query.filter_by(company_id=fourth_id, direction="sales", is_default=True).first()
+    assert sales_default72.id == zero_tpl72_id
+    old_default72 = _TaxTemplate72.query.filter_by(company_id=fourth_id, direction="sales", name="Standard Rate").first()
+    assert not old_default72.is_default
+print("72b. Setting a new default Tax Template clears the previous default of the same direction OK")
+
+r = post(f"/masters/tax-templates/{zero_tpl72_id}/toggle-active", {})
+with app.app_context():
+    zero_tpl72 = _TaxTemplate72.query.get(zero_tpl72_id)
+    assert not zero_tpl72.is_active
+    assert not zero_tpl72.is_default, "deactivating the default template must also clear its default flag"
+print("72c. Deactivating the default Tax Template also clears its default flag OK")
+
+print("\nALL SMOKE TESTS PASSED (Phase 1 + Phase 2 + Phase 3 + VAT/Printables batch + Cancel/Amend lifecycle: Invoices + Returns + Receipt/Payment + Expense/FundTransfer/Journal + Amaano + Expense Invoice + Pipeline docs + Stock Transfer/Reconciliation + Landed Cost Voucher + Subsidiary hierarchy foundation + Transaction-header subsidiary scoping + Subsidiary-scoped reports + Tax Template foundation)")
