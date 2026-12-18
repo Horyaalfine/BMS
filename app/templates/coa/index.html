@@ -1,8 +1,8 @@
 {% extends "shared/base.html" %}
 {% block title %}Chart of Accounts{% endblock %}
 
-{% macro render_partner(p, depth) %}
-  <tr id="partner-{{ p.partner.id }}">
+{% macro render_partner(p, depth, group_class) %}
+  <tr id="partner-{{ p.partner.id }}" class="collapse {{ group_class }}">
     <td style="padding-left: {{ depth * 1.5 }}rem">📄 {{ p.partner.code }} — {{ p.partner.name }}</td>
     <td></td>
     <td class="text-end">{{ "%.2f"|format(p.balance) }}</td>
@@ -25,6 +25,14 @@
       {% if not node.account.control_type %}
         <a href="{{ url_for('coa.new', parent_id=node.account.id) }}" class="btn btn-sm btn-outline-secondary">Add Child</a>
       {% endif %}
+      {% if node.partners or node.add_partner_endpoint %}
+        {% set group_class = "partners-group-" ~ node.account.id %}
+        <button type="button" class="btn btn-sm btn-outline-secondary breakdown-toggle collapsed"
+                data-bs-toggle="collapse" data-bs-target=".{{ group_class }}">
+          <span class="when-collapsed">Show breakdown{{ " (%d)"|format(node.partners|length) if node.partners else "" }}</span>
+          <span class="when-expanded">Hide breakdown</span>
+        </button>
+      {% endif %}
       {% if not node.account.is_group %}
         <a href="{{ url_for('reports.account_ledger', account_id=node.account.id) }}" class="btn btn-sm btn-outline-primary">View Ledger</a>
       {% endif %}
@@ -33,11 +41,12 @@
   {% for child in node.children %}
     {{ render_node(child, depth + 1) }}
   {% endfor %}
+  {% set group_class = "partners-group-" ~ node.account.id %}
   {% for p in node.partners %}
-    {{ render_partner(p, depth + 1) }}
+    {{ render_partner(p, depth + 1, group_class) }}
   {% endfor %}
   {% if node.add_partner_endpoint %}
-    <tr>
+    <tr class="collapse {{ group_class }}">
       <td style="padding-left: {{ (depth + 1) * 1.5 }}rem" colspan="4">
         <a href="{{ url_for(node.add_partner_endpoint) }}" class="btn btn-sm btn-outline-success">+ Add {{ node.account.control_type|capitalize }}</a>
       </td>
@@ -46,6 +55,10 @@
 {% endmacro %}
 
 {% block content %}
+<style>
+  .breakdown-toggle.collapsed .when-expanded { display: none; }
+  .breakdown-toggle:not(.collapsed) .when-collapsed { display: none; }
+</style>
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h3>Chart of Accounts</h3>
   <a href="{{ url_for('coa.new') }}" class="btn btn-primary btn-sm">+ New account</a>
