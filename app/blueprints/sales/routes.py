@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from flask import Blueprint, render_template, request, redirect, url_for, flash
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify
 from flask_login import login_required, current_user
 
 from app.extensions import db
@@ -23,6 +23,18 @@ bp = Blueprint("sales", __name__)
 
 def _control_account(control_type):
     return Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=control_type).first()
+
+
+def _stock_balance_map(company_id):
+    """{item_id: {location_id: qty}} for every item/location this company
+    has ever moved stock for -- embedded into the Sales Invoice form so the
+    "remaining stock" shown for the selected item/location updates purely
+    client-side (no per-keystroke round trip), the same way unit price and
+    VAT-ability are already baked into each item option's data attributes."""
+    balance_map = {}
+    for item_id, location_id, qty, _value in stock_service.stock_on_hand(company_id):
+        balance_map.setdefault(str(item_id), {})[str(location_id)] = float(qty)
+    return balance_map
 
 
 def _sales_invoice_in_use(invoice_id):
@@ -93,6 +105,17 @@ def invoice_list():
     return render_template("sales/invoice_list.html", rows=rows)
 
 
+@bp.route("/customers/<int:customer_id>/balance")
+@login_required
+def customer_balance(customer_id):
+    """Live outstanding balance for one customer, in this branch's own
+    books -- used by the Sales Invoice form to show the reference system's
+    "Outstanding Balance" field as the Customer is selected."""
+    customer = Customer.query.filter_by(id=customer_id, company_id=current_user.company_id).first_or_404()
+    balance = gl_service.partner_balance(subsidiary_service.active_subsidiary_id(), "customer", customer.id)
+    return jsonify({"balance": float(balance)})
+
+
 @bp.route("/invoices/new", methods=["GET", "POST"])
 @login_required
 def invoice_new():
@@ -136,11 +159,14 @@ def invoice_new():
             flash("Select a bank/cash account for a cash sale.", "danger")
             return redirect(url_for("sales.invoice_new"))
 
+        posted_date = request.form.get("date")
+        invoice_date = datetime.strptime(posted_date, "%Y-%m-%d").date() if posted_date else datetime.utcnow().date()
+
         invoice = SalesInvoice(
             company_id=current_user.company_id,
             subsidiary_id=subsidiary_service.active_subsidiary_id(),
             number=next_number(SalesInvoice, current_user.company_id, "sales_invoice"),
-            date=datetime.utcnow().date(),
+            date=invoice_date,
             customer_id=customer_id,
             location_id=location_id,
             is_credit=is_credit,
@@ -230,6 +256,8 @@ def invoice_new():
     return render_template(
         "sales/invoice_form.html", customers=customers, items=items, locations=locations, cash_bank=cash_bank,
         tax_templates=tax_templates, sales_users=sales_users, branch=subsidiary_service.active_subsidiary(),
+        stock_balance_map=_stock_balance_map(current_user.company_id),
+        today=datetime.utcnow().date().isoformat(),
     )
 
 
@@ -287,6 +315,10 @@ def invoice_edit(invoice_id):
         if not is_credit and not payment_account_id:
             flash("Select a bank/cash account for a cash sale.", "danger")
             return redirect(url_for("sales.invoice_edit", invoice_id=invoice.id))
+
+        posted_date = request.form.get("date")
+        if posted_date:
+            invoice.date = datetime.strptime(posted_date, "%Y-%m-%d").date()
 
         # Reverse the original GL postings and stock movements first, while
         # invoice.location_id / invoice.lines still reflect the old version.
@@ -381,6 +413,8 @@ def invoice_edit(invoice_id):
         "sales/invoice_form.html", customers=customers, items=items, locations=locations,
         cash_bank=cash_bank, invoice=invoice, tax_templates=tax_templates, sales_users=sales_users,
         branch=invoice.subsidiary,
+        stock_balance_map=_stock_balance_map(current_user.company_id),
+        today=datetime.utcnow().date().isoformat(),
     )
 
 

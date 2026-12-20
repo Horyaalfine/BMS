@@ -14,9 +14,17 @@
         <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#newCustomerModal" title="New customer">+</button>
       </div>
     </div>
+    <div class="col-md-2">
+      <label class="form-label">Outstanding Balance</label>
+      <input class="form-control" id="outstandingBalance" value="…" disabled>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label">Date</label>
+      <input type="date" name="date" id="invoiceDate" class="form-control" value="{{ invoice.date.isoformat() if invoice else today }}" required>
+    </div>
     <div class="col-md-3">
       <label class="form-label">Location (issuing stock from)</label>
-      <select name="location_id" class="form-select" required>
+      <select name="location_id" id="location_id" class="form-select" required>
         {% for l in locations %}<option value="{{ l.id }}"{{ ' selected' if invoice and invoice.location_id==l.id else '' }}>{{ l.name }}</option>{% endfor %}
       </select>
     </div>
@@ -51,16 +59,19 @@
   </div>
 
   <table class="table table-sm" id="lines">
-    <thead><tr><th>Item code / name</th><th style="width:110px">Qty</th><th style="width:130px">Unit Price</th><th style="width:170px">Tax Template</th><th style="width:140px" class="text-end">Line Total</th><th></th></tr></thead>
+    <thead><tr><th>Item code / name</th><th style="width:70px">UOM</th><th style="width:90px">Balance</th><th style="width:100px">Cost</th><th style="width:110px">Qty</th><th style="width:130px">Unit Price</th><th style="width:170px">Tax Template</th><th style="width:140px" class="text-end">Line Total</th><th></th></tr></thead>
     <tbody>
       {% set rows = invoice.lines if invoice else [None] %}
       {% for row in rows %}
       <tr>
         <td>
           <select name="item_id" class="form-select form-select-sm">
-            {% for i in items %}<option value="{{ i.id }}" data-price="{{ i.sale_price }}" data-vatable="{{ 'true' if i.is_vatable else 'false' }}"{{ ' selected' if row and row.item_id==i.id else '' }}>{{ i.code }} — {{ i.name }}</option>{% endfor %}
+            {% for i in items %}<option value="{{ i.id }}" data-price="{{ i.sale_price }}" data-cost="{{ i.cost_price }}" data-uom="{{ i.unit or '' }}" data-vatable="{{ 'true' if i.is_vatable else 'false' }}"{{ ' selected' if row and row.item_id==i.id else '' }}>{{ i.code }} — {{ i.name }}</option>{% endfor %}
           </select>
         </td>
+        <td class="line-uom text-muted small"></td>
+        <td class="line-balance text-muted small"></td>
+        <td class="line-cost text-muted small"></td>
         <td><input type="number" step="0.001" name="qty" class="form-control form-control-sm line-input" value="{{ row.qty if row else 1 }}" required></td>
         <td><input type="number" step="0.01" name="unit_price" class="form-control form-control-sm line-input" value="{{ row.unit_price if row else '' }}" required></td>
         <td>
@@ -75,9 +86,10 @@
       {% endfor %}
     </tbody>
     <tfoot>
-      <tr><th colspan="4" class="text-end">Subtotal</th><th class="text-end" id="ftSubtotal">0.00</th><th></th></tr>
-      <tr><th colspan="4" class="text-end">VAT</th><th class="text-end" id="ftVat">0.00</th><th></th></tr>
-      <tr><th colspan="4" class="text-end fs-6">Grand Total</th><th class="text-end fs-6" id="ftTotal">0.00</th><th></th></tr>
+      <tr><th colspan="4" class="text-end">Total Quantity</th><th class="text-start" id="ftQty">0</th><th colspan="2"></th><th></th><th></th></tr>
+      <tr><th colspan="7" class="text-end">Subtotal</th><th class="text-end" id="ftSubtotal">0.00</th><th></th></tr>
+      <tr><th colspan="7" class="text-end">VAT</th><th class="text-end" id="ftVat">0.00</th><th></th></tr>
+      <tr><th colspan="7" class="text-end fs-6">Grand Total</th><th class="text-end fs-6" id="ftTotal">0.00</th><th></th></tr>
     </tfoot>
   </table>
   <button type="button" class="btn btn-sm btn-outline-secondary mb-3" onclick="addLine()">+ Add line</button>
@@ -167,6 +179,39 @@ document.getElementById('ncSave').addEventListener('click', function () {
 </script>
 
 <script>
+// {item_id: {location_id: qty}}, computed server-side — lets "Balance"
+// (remaining stock) update purely client-side as the item or location
+// changes, the same way unit price is already baked into each option.
+const STOCK_BALANCE_MAP = {{ stock_balance_map | tojson }};
+const CUSTOMER_BALANCE_URL_BASE = "{{ url_for('sales.customer_balance', customer_id=0) }}".replace(/0$/, '');
+
+function updateLineReference(row) {
+  const sel = row.querySelector('select[name=item_id]');
+  const opt = sel.selectedOptions[0];
+  const locationId = document.getElementById('location_id').value;
+  row.querySelector('.line-uom').textContent = (opt && opt.dataset.uom) || '';
+  const cost = opt ? parseFloat(opt.dataset.cost || 0) : 0;
+  row.querySelector('.line-cost').textContent = cost ? cost.toFixed(2) : '0.00';
+  const itemBalances = opt ? STOCK_BALANCE_MAP[opt.value] : null;
+  const balance = itemBalances ? (itemBalances[locationId] || 0) : 0;
+  row.querySelector('.line-balance').textContent = balance;
+}
+function updateAllLineReferences() {
+  document.querySelectorAll('#lines tbody tr').forEach(updateLineReference);
+}
+function refreshOutstandingBalance() {
+  const customerId = document.getElementById('customer_id').value;
+  const box = document.getElementById('outstandingBalance');
+  if (!customerId) { box.value = '—'; return; }
+  box.value = '…';
+  fetch(CUSTOMER_BALANCE_URL_BASE + customerId + '/balance')
+    .then(r => r.ok ? r.json() : Promise.reject())
+    .then(data => { box.value = data.balance.toFixed(2); })
+    .catch(() => { box.value = '—'; });
+}
+document.getElementById('customer_id').addEventListener('change', refreshOutstandingBalance);
+document.getElementById('location_id').addEventListener('change', updateAllLineReferences);
+
 const DEFAULT_TAX_TEMPLATE_ID = document.getElementById('header_tax_template_id').value;
 function zeroRateTemplateId() {
   // Best-effort: a non-vatable item should default to a 0% template if
@@ -189,6 +234,7 @@ function addLine() {
   row.querySelector('.line-tax-template').value = DEFAULT_TAX_TEMPLATE_ID;
   row.querySelector('.line-total').textContent = '0.00';
   tbody.appendChild(row);
+  updateLineReference(row);
   recalc();
 }
 function removeLine(btn) {
@@ -205,11 +251,12 @@ function removeLine(btn) {
     row.querySelector('.line-total').textContent = '0.00';
     const sel = row.querySelector('select[name=item_id]');
     if (sel) sel.selectedIndex = 0;
+    updateLineReference(row);
   }
   recalc();
 }
 function recalc() {
-  let subtotal = 0, vatTotal = 0;
+  let subtotal = 0, vatTotal = 0, totalQty = 0;
   document.querySelectorAll('#lines tbody tr').forEach(row => {
     const qty = parseFloat(row.querySelector('[name=qty]').value) || 0;
     const price = parseFloat(row.querySelector('[name=unit_price]').value) || 0;
@@ -220,7 +267,9 @@ function recalc() {
     row.querySelector('.line-total').textContent = lineTotal.toFixed(2);
     subtotal += lineTotal;
     vatTotal += lineVat;
+    totalQty += qty;
   });
+  document.getElementById('ftQty').textContent = totalQty;
   document.getElementById('ftSubtotal').textContent = subtotal.toFixed(2);
   document.getElementById('ftVat').textContent = vatTotal.toFixed(2);
   document.getElementById('ftTotal').textContent = (subtotal + vatTotal).toFixed(2);
@@ -232,10 +281,13 @@ document.getElementById('lines').addEventListener('change', function(e){
     e.target.closest('tr').querySelector('[name=unit_price]').value = price;
     const taxSel = e.target.closest('tr').querySelector('.line-tax-template');
     taxSel.value = (opt.dataset.vatable === 'false') ? zeroRateTemplateId() : DEFAULT_TAX_TEMPLATE_ID;
+    updateLineReference(e.target.closest('tr'));
   }
   recalc();
 });
 document.getElementById('lines').addEventListener('input', recalc);
+updateAllLineReferences();
+refreshOutstandingBalance();
 recalc();
 </script>
 {% endblock %}
