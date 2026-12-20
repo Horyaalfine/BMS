@@ -25,6 +25,18 @@ def _control_account(control_type):
     return Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), control_type=control_type).first()
 
 
+def _apply_discount(subtotal, vat_total, discount_percent):
+    """Document-level discount, applied after VAT: discount_percent% of
+    (Subtotal + VAT). Returns (discount_amount, grand_total)."""
+    discount_percent = discount_percent or Decimal("0")
+    discount_amount = ((subtotal + vat_total) * discount_percent / 100).quantize(Decimal("0.01"))
+    return discount_amount, subtotal + vat_total - discount_amount
+
+
+def _discount_account():
+    return Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="4100").first()
+
+
 def _stock_balance_map(company_id):
     """{item_id: {location_id: qty}} for every item/location this company
     has ever moved stock for -- embedded into the Sales Invoice form so the
@@ -218,9 +230,12 @@ def invoice_new():
             subtotal += amount
             vat_total += vat_amt
 
-        total = subtotal + vat_total
+        discount_percent = Decimal(request.form.get("discount_percent") or 0)
+        discount_amount, total = _apply_discount(subtotal, vat_total, discount_percent)
         invoice.subtotal = subtotal
         invoice.vat_amount = vat_total
+        invoice.discount_percent = discount_percent
+        invoice.discount_amount = discount_amount
         invoice.total = total
         invoice.status = POSTED
 
@@ -228,6 +243,10 @@ def invoice_new():
         sales_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="4000").first()
         cogs_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5000").first()
         stock_acct = _control_account(CONTROL_STOCK)
+        discount_acct = _discount_account()
+        if discount_amount and not discount_acct:
+            flash("Can't apply a discount — the 'Sales Discounts Allowed' account (4100) is missing from this branch's Chart of Accounts.", "danger")
+            return redirect(url_for("sales.invoice_new"))
 
         lines = []
         if is_credit:
@@ -239,6 +258,8 @@ def invoice_new():
         if legacy_vat_total:
             legacy_vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
             lines.append(gl_service.cr(legacy_vat_output.id, legacy_vat_total, memo=f"VAT on {invoice.number} (no tax template)"))
+        if discount_amount:
+            lines.append(gl_service.dr(discount_acct.id, discount_amount, memo=f"Discount on {invoice.number}"))
         if cogs_total:
             lines.append(gl_service.dr(cogs_acct.id, cogs_total, memo=f"COGS {invoice.number}"))
             lines.append(gl_service.cr(stock_acct.id, cogs_total, memo=f"Stock issued {invoice.number}"))
@@ -274,6 +295,59 @@ def invoice_view(invoice_id):
                 outstanding = row
                 break
     return render_template("sales/invoice_view.html", invoice=invoice, can_edit=can_edit, outstanding=outstanding)
+
+
+def _invoice_balances(invoice):
+    """(paid_amount, invoice_balance, previous_balance, current_balance) for
+    the printed invoice's "Bill To" block, matching the reference ERP's
+    Previous/Invoice/Current Balance lines. A cash sale is paid in full at
+    the point of sale (no separate Receipt row), so its own balance is
+    always zero; a credit sale's paid amount is whatever Receipts have
+    been recorded against it since.
+
+    current_balance is the customer's live outstanding balance across
+    this branch's books, right now. previous_balance is approximated as
+    that minus this invoice's own outstanding balance -- i.e. "the
+    customer's balance from everything other than this invoice" -- since
+    BMS computes balances live rather than keeping a running balance per
+    transaction."""
+    if invoice.is_credit:
+        paid = db.session.query(db.func.coalesce(db.func.sum(Receipt.amount), 0)).filter(
+            Receipt.invoice_id == invoice.id, Receipt.status != CANCELLED,
+        ).scalar() or Decimal("0")
+    else:
+        paid = invoice.total
+    invoice_balance = invoice.total - paid
+    current_balance = gl_service.partner_balance(invoice.subsidiary_id, "customer", invoice.customer_id)
+    previous_balance = current_balance - invoice_balance
+    return paid, invoice_balance, previous_balance, current_balance
+
+
+@bp.route("/invoices/<int:invoice_id>/print")
+@login_required
+def invoice_print(invoice_id):
+    invoice = SalesInvoice.query.filter_by(id=invoice_id, company_id=current_user.company_id).first_or_404()
+    paid, invoice_balance, previous_balance, current_balance = _invoice_balances(invoice)
+    return render_printable(
+        "sales/invoice_print.html", invoice=invoice,
+        paid=paid, invoice_balance=invoice_balance,
+        previous_balance=previous_balance, current_balance=current_balance,
+        pdf_url=url_for("sales.invoice_pdf", invoice_id=invoice.id),
+        back_url=url_for("sales.invoice_view", invoice_id=invoice.id),
+    )
+
+
+@bp.route("/invoices/<int:invoice_id>/pdf")
+@login_required
+def invoice_pdf(invoice_id):
+    invoice = SalesInvoice.query.filter_by(id=invoice_id, company_id=current_user.company_id).first_or_404()
+    paid, invoice_balance, previous_balance, current_balance = _invoice_balances(invoice)
+    return render_printable(
+        "sales/invoice_print.html", pdf=True, invoice=invoice,
+        paid=paid, invoice_balance=invoice_balance,
+        previous_balance=previous_balance, current_balance=current_balance,
+        pdf_filename=f"Invoice-{invoice.number}.pdf",
+    )
 
 
 @bp.route("/invoices/<int:invoice_id>/edit", methods=["GET", "POST"])
@@ -374,9 +448,12 @@ def invoice_edit(invoice_id):
             subtotal += amount
             vat_total += vat_amt
 
-        total = subtotal + vat_total
+        discount_percent = Decimal(request.form.get("discount_percent") or 0)
+        discount_amount, total = _apply_discount(subtotal, vat_total, discount_percent)
         invoice.subtotal = subtotal
         invoice.vat_amount = vat_total
+        invoice.discount_percent = discount_percent
+        invoice.discount_amount = discount_amount
         invoice.total = total
         invoice.status = POSTED
 
@@ -384,6 +461,10 @@ def invoice_edit(invoice_id):
         sales_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="4000").first()
         cogs_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5000").first()
         stock_acct = _control_account(CONTROL_STOCK)
+        discount_acct = _discount_account()
+        if discount_amount and not discount_acct:
+            flash("Can't apply a discount — the 'Sales Discounts Allowed' account (4100) is missing from this branch's Chart of Accounts.", "danger")
+            return redirect(url_for("sales.invoice_edit", invoice_id=invoice.id))
 
         lines = []
         if is_credit:
@@ -395,6 +476,8 @@ def invoice_edit(invoice_id):
         if legacy_vat_total:
             legacy_vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
             lines.append(gl_service.cr(legacy_vat_output.id, legacy_vat_total, memo=f"VAT on {invoice.number} (edited, no tax template)"))
+        if discount_amount:
+            lines.append(gl_service.dr(discount_acct.id, discount_amount, memo=f"Discount on {invoice.number} (edited)"))
         if cogs_total:
             lines.append(gl_service.dr(cogs_acct.id, cogs_total, memo=f"COGS {invoice.number} (edited)"))
             lines.append(gl_service.cr(stock_acct.id, cogs_total, memo=f"Stock issued {invoice.number} (edited)"))
@@ -523,9 +606,11 @@ def invoice_amend(invoice_id):
             vat_total += legacy_amt
             legacy_vat_total += legacy_amt
 
-    total = subtotal + vat_total
+    discount_amount, total = _apply_discount(subtotal, vat_total, original.discount_percent)
     new_invoice.subtotal = subtotal
     new_invoice.vat_amount = vat_total
+    new_invoice.discount_percent = original.discount_percent
+    new_invoice.discount_amount = discount_amount
     new_invoice.total = total
     new_invoice.status = POSTED
 
@@ -533,6 +618,10 @@ def invoice_amend(invoice_id):
     sales_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="4000").first()
     cogs_acct = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="5000").first()
     stock_acct = _control_account(CONTROL_STOCK)
+    discount_acct = _discount_account()
+    if discount_amount and not discount_acct:
+        flash("Can't amend — the 'Sales Discounts Allowed' account (4100) is missing from this branch's Chart of Accounts.", "danger")
+        return redirect(url_for("sales.invoice_view", invoice_id=original.id))
 
     header_account_id = payment_account_id or (customer_ctrl.id if new_invoice.is_credit else None)
     lines = []
@@ -545,6 +634,8 @@ def invoice_amend(invoice_id):
     if legacy_vat_total:
         legacy_vat_output = Account.query.filter_by(subsidiary_id=subsidiary_service.active_subsidiary_id(), code="2200").first()
         lines.append(gl_service.cr(legacy_vat_output.id, legacy_vat_total, memo=f"VAT on {new_invoice.number} (amendment, legacy rate)"))
+    if discount_amount:
+        lines.append(gl_service.dr(discount_acct.id, discount_amount, memo=f"Discount on {new_invoice.number} (amendment)"))
     if cogs_total:
         lines.append(gl_service.dr(cogs_acct.id, cogs_total, memo=f"COGS {new_invoice.number} (amendment)"))
         lines.append(gl_service.cr(stock_acct.id, cogs_total, memo=f"Stock issued {new_invoice.number} (amendment)"))

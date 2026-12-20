@@ -1,0 +1,58 @@
+{% extends "shared/print_base.html" %}
+{% block title %}Sales Invoice {{ invoice.number }}{% endblock %}
+{% block doc_title %}SALES INVOICE{% endblock %}
+{% block doc_meta %}
+  {% if invoice.sales_person %}Sales: {{ invoice.sales_person.name }}<br>{% endif %}
+  Series No: {{ invoice.number }}<br>
+  Date: {{ invoice.date.strftime("%d/%m/%Y") }}
+  {% if invoice.is_credit %}<br>Due Date: {{ invoice.due_date.strftime("%d/%m/%Y") }}{% endif %}
+{% endblock %}
+{% block body %}
+<table class="doc-table" style="margin-bottom:6px;">
+  <tr><th style="width:140px;">Bill To</th><td>{{ invoice.customer.name }}</td></tr>
+  <tr><th>Phone</th><td>{{ invoice.customer.phone or "None" }}</td></tr>
+  <tr><th>Previous Balance</th><td>{{ invoice.currency_code }} {{ "%.2f"|format(previous_balance) }}</td></tr>
+  <tr><th>Invoice Balance</th><td>{{ invoice.currency_code }} {{ "%.2f"|format(invoice_balance) }}</td></tr>
+  <tr><th>Current Balance</th><td>{{ invoice.currency_code }} {{ "%.2f"|format(current_balance) }}</td></tr>
+</table>
+
+<table class="doc-table">
+  <thead><tr><th style="width:40px;">No</th><th>Item Name</th><th class="text-end" style="width:70px;">Qty</th><th class="text-end" style="width:90px;">Rate</th><th class="text-end" style="width:100px;">Amount</th></tr></thead>
+  <tbody>
+    {% for l in invoice.lines %}
+    <tr>
+      <td>{{ loop.index }}</td>
+      <td>{{ l.item.name }}</td>
+      <td class="text-end">{{ l.qty }}</td>
+      <td class="text-end">$ {{ "%.2f"|format(l.unit_price) }}</td>
+      <td class="text-end">$ {{ "%.2f"|format(l.amount) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<table class="doc-table" style="margin-top:14px;">
+  <thead>
+    <tr>
+      <th class="text-end">Total Qty</th>
+      <th class="text-end">Subtotal</th>
+      {% if invoice.vat_amount %}<th class="text-end">VAT</th>{% endif %}
+      {% if invoice.discount_amount %}<th class="text-end">Discount</th>{% endif %}
+      <th class="text-end">Grand Total</th>
+      <th class="text-end">Paid Amount</th>
+      <th class="text-end">Balance</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="text-end">{{ invoice.lines | sum(attribute="qty") }}</td>
+      <td class="text-end">$ {{ "%.2f"|format(invoice.subtotal) }}</td>
+      {% if invoice.vat_amount %}<td class="text-end">$ {{ "%.2f"|format(invoice.vat_amount) }}</td>{% endif %}
+      {% if invoice.discount_amount %}<td class="text-end">$ {{ "%.2f"|format(invoice.discount_amount) }}</td>{% endif %}
+      <td class="text-end grand">$ {{ "%.2f"|format(invoice.total) }}</td>
+      <td class="text-end">$ {{ "%.2f"|format(paid) }}</td>
+      <td class="text-end grand">$ {{ "%.2f"|format(invoice_balance) }}</td>
+    </tr>
+  </tbody>
+</table>
+{% endblock %}

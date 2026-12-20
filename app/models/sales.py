@@ -26,6 +26,13 @@ class SalesInvoice(db.Model):
     ref_no = db.Column(db.String(60))  # free-text reference (delivery note, project code, etc.)
     subtotal = db.Column(db.Numeric(18, 2), default=0)
     vat_amount = db.Column(db.Numeric(18, 2), default=0)
+    # Document-level discount, applied after VAT: Grand Total = (Subtotal +
+    # VAT) - Discount, where Discount = discount_percent% of (Subtotal +
+    # VAT). Posted to the "Sales Discounts Allowed" contra-revenue account
+    # (code 4100) rather than netted off Sales Revenue, so the gross sale
+    # and the discount both stay visible in the ledger.
+    discount_percent = db.Column(db.Numeric(5, 2), nullable=False, default=0, server_default="0")
+    discount_amount = db.Column(db.Numeric(18, 2), nullable=False, default=0, server_default="0")
     total = db.Column(db.Numeric(18, 2), default=0)
     status = db.Column(db.String(20), default=DRAFT)
     narration = db.Column(db.String(250))

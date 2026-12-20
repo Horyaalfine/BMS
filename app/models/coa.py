@@ -89,6 +89,11 @@ def default_chart_of_accounts():
         ("3200", "Drawings", EQUITY, None),
         # Income
         ("4000", "Sales Revenue", INCOME, None),
+        # Contra-revenue: carries a debit balance (reduces net income), kept
+        # separate from Sales Revenue so the gross sale and any document
+        # discount both stay visible in the ledger rather than being netted
+        # together. Shown as a deduction within Income on reports.
+        ("4100", "Sales Discounts Allowed", INCOME, None),
         ("4900", "Other Income", INCOME, None),
         # Expenses
         ("5000", "Cost of Goods Sold", EXPENSE, None),
