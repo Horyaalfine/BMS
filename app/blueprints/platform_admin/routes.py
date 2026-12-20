@@ -80,3 +80,26 @@ def update_note(company_id):
     db.session.commit()
     flash(f"Note updated for {company.name}.", "success")
     return redirect(url_for("platform_admin.dashboard"))
+
+
+@bp.route("/account", methods=["GET", "POST"])
+@platform_login_required
+def account():
+    admin = _current_admin()
+    if request.method == "POST":
+        current_password = request.form.get("current_password", "")
+        new_password = request.form.get("new_password", "")
+        confirm_password = request.form.get("confirm_password", "")
+
+        if not admin.check_password(current_password):
+            flash("Current password is incorrect.", "danger")
+        elif len(new_password) < 8:
+            flash("New password must be at least 8 characters.", "danger")
+        elif new_password != confirm_password:
+            flash("New password and confirmation don't match.", "danger")
+        else:
+            admin.set_password(new_password)
+            db.session.commit()
+            flash("Password updated.", "success")
+            return redirect(url_for("platform_admin.dashboard"))
+    return render_template("platform_admin/account.html", admin=admin)

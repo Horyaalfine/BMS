@@ -6,7 +6,10 @@
     <h4 class="mb-0">Platform Admin</h4>
     <div class="text-muted small">Signed in as {{ admin.name }} ({{ admin.email }})</div>
   </div>
-  <a href="{{ url_for('platform_admin.logout') }}" class="btn btn-outline-secondary btn-sm">Logout</a>
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('platform_admin.account') }}" class="btn btn-outline-secondary btn-sm">Change Password</a>
+    <a href="{{ url_for('platform_admin.logout') }}" class="btn btn-outline-secondary btn-sm">Logout</a>
+  </div>
 </div>
 
 <div class="card shadow-sm">
