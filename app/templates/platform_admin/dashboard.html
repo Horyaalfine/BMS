@@ -1,0 +1,63 @@
+{% extends "shared/base.html" %}
+{% block title %}Platform Admin{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">Platform Admin</h4>
+    <div class="text-muted small">Signed in as {{ admin.name }} ({{ admin.email }})</div>
+  </div>
+  <a href="{{ url_for('platform_admin.logout') }}" class="btn btn-outline-secondary btn-sm">Logout</a>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-body">
+    <table class="table table-sm align-middle">
+      <thead>
+        <tr>
+          <th>Company</th>
+          <th>Slug</th>
+          <th>Created</th>
+          <th>Status</th>
+          <th>Note</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for company in companies %}
+        <tr>
+          <td>{{ company.name }}</td>
+          <td><code>{{ company.slug }}</code></td>
+          <td>{{ company.created_at.strftime("%Y-%m-%d") if company.created_at else "" }}</td>
+          <td>
+            {% if company.status == "suspended" %}
+              <span class="badge text-bg-danger">Suspended</span>
+            {% else %}
+              <span class="badge text-bg-success">Active</span>
+            {% endif %}
+          </td>
+          <td>
+            <form method="post" action="{{ url_for('platform_admin.update_note', company_id=company.id) }}" class="d-flex gap-1">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="text" name="subscription_note" class="form-control form-control-sm" placeholder="e.g. paid monthly, renews 1st" value="{{ company.subscription_note or '' }}">
+              <button type="submit" class="btn btn-outline-secondary btn-sm">Save</button>
+            </form>
+          </td>
+          <td class="text-end">
+            <form method="post" action="{{ url_for('platform_admin.toggle_status', company_id=company.id) }}" class="d-inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              {% if company.status == "suspended" %}
+                <button type="submit" class="btn btn-success btn-sm">Reactivate</button>
+              {% else %}
+                <button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Suspend {{ company.name }}? Its users will not be able to log in until reactivated.');">Suspend</button>
+              {% endif %}
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-muted">No companies yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

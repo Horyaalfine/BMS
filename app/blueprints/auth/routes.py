@@ -24,6 +24,13 @@ def login():
         password = request.form.get("password", "")
         user = User.query.filter_by(email=email).first()
         if user and user.check_password(password) and user.is_active:
+            if user.company and user.company.is_suspended:
+                flash(
+                    "This company's account is currently suspended. "
+                    "Please contact support.",
+                    "danger",
+                )
+                return render_template("auth/login.html")
             login_user(user)
             flash("Welcome back.", "success")
             return redirect(url_for("dashboard.index"))

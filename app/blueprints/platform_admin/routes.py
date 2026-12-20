@@ -1,0 +1,82 @@
+from functools import wraps
+
+from flask import Blueprint, render_template, request, redirect, url_for, flash, session
+
+from app.extensions import db
+from app.models.tenant import PlatformAdmin, Company
+
+bp = Blueprint("platform_admin", __name__, url_prefix="/platform")
+
+SESSION_KEY = "platform_admin_id"
+
+
+def platform_login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get(SESSION_KEY):
+            return redirect(url_for("platform_admin.login", next=request.path))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def _current_admin():
+    admin_id = session.get(SESSION_KEY)
+    if not admin_id:
+        return None
+    return PlatformAdmin.query.get(admin_id)
+
+
+@bp.route("/login", methods=["GET", "POST"])
+def login():
+    if session.get(SESSION_KEY):
+        return redirect(url_for("platform_admin.dashboard"))
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+        admin = PlatformAdmin.query.filter_by(email=email).first()
+        if admin and admin.is_active and admin.check_password(password):
+            session[SESSION_KEY] = admin.id
+            flash("Welcome back.", "success")
+            return redirect(request.args.get("next") or url_for("platform_admin.dashboard"))
+        flash("Invalid email or password.", "danger")
+    return render_template("platform_admin/login.html")
+
+
+@bp.route("/logout")
+def logout():
+    session.pop(SESSION_KEY, None)
+    flash("Logged out.", "success")
+    return redirect(url_for("platform_admin.login"))
+
+
+@bp.route("/")
+@platform_login_required
+def dashboard():
+    companies = Company.query.order_by(Company.created_at.asc()).all()
+    return render_template(
+        "platform_admin/dashboard.html", companies=companies, admin=_current_admin()
+    )
+
+
+@bp.route("/companies/<int:company_id>/status", methods=["POST"])
+@platform_login_required
+def toggle_status(company_id):
+    company = Company.query.get_or_404(company_id)
+    if company.status == Company.STATUS_SUSPENDED:
+        company.status = Company.STATUS_ACTIVE
+        flash(f"{company.name} reactivated.", "success")
+    else:
+        company.status = Company.STATUS_SUSPENDED
+        flash(f"{company.name} suspended — its users can no longer log in.", "warning")
+    db.session.commit()
+    return redirect(url_for("platform_admin.dashboard"))
+
+
+@bp.route("/companies/<int:company_id>/note", methods=["POST"])
+@platform_login_required
+def update_note(company_id):
+    company = Company.query.get_or_404(company_id)
+    company.subscription_note = request.form.get("subscription_note", "").strip() or None
+    db.session.commit()
+    flash(f"Note updated for {company.name}.", "success")
+    return redirect(url_for("platform_admin.dashboard"))

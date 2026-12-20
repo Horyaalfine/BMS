@@ -31,7 +31,24 @@ class Company(db.Model):
     is_setup_complete = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
+    # Subscription/access status, managed from the Platform Admin console
+    # (app/blueprints/platform_admin), separate from any one company's own
+    # users. "suspended" blocks every user of this company from logging in
+    # (see auth.login) until a platform admin reactivates it.
+    status = db.Column(db.String(20), nullable=False, default="active", server_default="active")
+    # Free-text note for the platform admin's own tracking (plan, renewal
+    # date, payment method, etc.) -- manual for now, ahead of any real
+    # billing integration.
+    subscription_note = db.Column(db.Text, nullable=True)
+
     users = db.relationship("User", backref="company", lazy="dynamic")
+
+    STATUS_ACTIVE = "active"
+    STATUS_SUSPENDED = "suspended"
+
+    @property
+    def is_suspended(self):
+        return self.status == self.STATUS_SUSPENDED
 
     def __repr__(self):
         return f"<Company {self.name}>"
@@ -128,3 +145,32 @@ class User(UserMixin, db.Model):
     @property
     def is_admin(self):
         return self.role == ROLE_ADMIN
+
+
+class PlatformAdmin(UserMixin, db.Model):
+    """A login that sits above every tenant: not a member of any one
+    Company, and never sees a company's accounting data directly. Used
+    only for the Platform Admin console (app/blueprints/platform_admin) --
+    listing companies and managing their subscription status (active /
+    suspended) and notes. Deliberately kept out of Flask-Login's normal
+    `current_user` session (see the platform_admin blueprint's own
+    session-based auth) so it can never be confused with, or accidentally
+    grant access to, a tenant's own User/company data."""
+
+    __tablename__ = "platform_admins"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False)
+    email = db.Column(db.String(150), nullable=False, unique=True)
+    password_hash = db.Column(db.String(255), nullable=False)
+    is_active = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+    def __repr__(self):
+        return f"<PlatformAdmin {self.email}>"

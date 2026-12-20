@@ -30,8 +30,13 @@ def create_app(config_class=Config):
     from app.blueprints.general.routes import bp as general_bp
     from app.blueprints.reports.routes import bp as reports_bp
     from app.blueprints.pipeline.routes import bp as pipeline_bp
+    from app.blueprints.platform_admin.routes import bp as platform_admin_bp
+    from app.blueprints.platform_admin.bootstrap_routes import bp as platform_admin_bootstrap_bp
 
     app.register_blueprint(auth_bp)
+    app.register_blueprint(platform_admin_bp)
+    app.register_blueprint(platform_admin_bootstrap_bp)
+    csrf.exempt(platform_admin_bootstrap_bp)
     app.register_blueprint(setup_bp)
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(coa_bp, url_prefix="/coa")
