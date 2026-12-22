@@ -1,9 +1,11 @@
+import secrets
+import string
 from functools import wraps
 
 from flask import Blueprint, render_template, request, redirect, url_for, flash, session
 
 from app.extensions import db
-from app.models.tenant import PlatformAdmin, Company, ContactInquiry
+from app.models.tenant import PlatformAdmin, Company, User, ContactInquiry
 
 bp = Blueprint("platform_admin", __name__, url_prefix="/platform")
 
@@ -93,6 +95,44 @@ def update_note(company_id):
     db.session.commit()
     flash(f"Note updated for {company.name}.", "success")
     return redirect(url_for("platform_admin.dashboard"))
+
+
+def _generate_temp_password():
+    # Avoids visually ambiguous characters (0/O, 1/l/I) since a Platform Admin
+    # reads this once off the screen to relay it to the user themselves.
+    alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    return "".join(secrets.choice(alphabet) for _ in range(12))
+
+
+@bp.route("/companies/<int:company_id>/users")
+@platform_login_required
+def company_users(company_id):
+    company = Company.query.get_or_404(company_id)
+    users = User.query.filter_by(company_id=company.id).order_by(User.name.asc()).all()
+    return render_template(
+        "platform_admin/company_users.html", company=company, users=users, admin=_current_admin()
+    )
+
+
+@bp.route("/companies/<int:company_id>/users/<int:user_id>/reset-password", methods=["POST"])
+@platform_login_required
+def reset_user_password(company_id, user_id):
+    """Generates a new temporary password for a tenant user who's locked
+    themselves out, and shows it once on the next page load. The user is
+    never emailed automatically (there's no verified address flow for tenant
+    users yet) -- the Platform Admin relays it to them directly, the same way
+    a verbal/support-ticket reset would normally work."""
+    company = Company.query.get_or_404(company_id)
+    user = User.query.filter_by(id=user_id, company_id=company.id).first_or_404()
+    temp_password = _generate_temp_password()
+    user.set_password(temp_password)
+    db.session.commit()
+    flash(
+        f"New temporary password for {user.name} ({user.email}): {temp_password} "
+        "— share it with them directly; it won't be shown again.",
+        "success",
+    )
+    return redirect(url_for("platform_admin.company_users", company_id=company.id))
 
 
 @bp.route("/account", methods=["GET", "POST"])

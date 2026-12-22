@@ -47,6 +47,7 @@
             </form>
           </td>
           <td class="text-end">
+            <a href="{{ url_for('platform_admin.company_users', company_id=company.id) }}" class="btn btn-outline-secondary btn-sm">Users</a>
             <form method="post" action="{{ url_for('platform_admin.toggle_status', company_id=company.id) }}" class="d-inline">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               {% if company.status == "suspended" %}
