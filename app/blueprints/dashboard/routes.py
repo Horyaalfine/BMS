@@ -2,7 +2,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from flask import Blueprint, render_template
-from flask_login import login_required, current_user
+from flask_login import current_user
 
 from app.models.coa import (
     Account, CONTROL_BANK, CONTROL_CASH, CONTROL_CUSTOMER, CONTROL_SUPPLIER, CONTROL_STOCK,
@@ -17,8 +17,14 @@ bp = Blueprint("dashboard", __name__)
 
 
 @bp.route("/")
-@login_required
 def index():
+    # Anonymous visitors (e.g. landing on somswift.com) see the public
+    # marketing page instead of being bounced to the login form; an
+    # existing customer can still sign in via the "Sign in" link in its
+    # nav, which lands them right back here, now authenticated.
+    if not current_user.is_authenticated:
+        return render_template("marketing/landing.html")
+
     company = current_user.company
 
     # Setup is a *reminder*, not a gate: showing a banner (with a link to

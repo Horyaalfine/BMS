@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SomSwift — Business management for import &amp; trading</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<style>
+  body { margin: 0; font-family: 'Inter', system-ui, sans-serif; color: #141413; background: #fafaf9; }
+  a { color: #15803d; text-decoration: none; }
+  a:hover { color: #14532d; }
+  .btn-primary { background: #15803d; color: #fff; }
+  .btn-primary:hover { background: #166534; }
+  .btn-outline:hover { background: #f5f5f4; }
+  .nav-link:hover { color: #15803d !important; }
+  .feature-card:hover { box-shadow: 0 8px 24px rgba(20,20,19,0.08); transform: translateY(-2px); }
+  .feature-card { transition: box-shadow .15s ease, transform .15s ease; }
+  @media (max-width: 760px) {
+    .hide-mobile { display: none !important; }
+    .stack-mobile { flex-direction: column !important; }
+  }
+</style>
+</head>
+<body>
+
+<div style="width: 100%; min-width: 0;">
+
+  <!-- NAV -->
+  <div style="display:flex; align-items:center; justify-content:space-between; padding: 20px 48px; max-width: 1280px; margin: 0 auto; box-sizing: border-box;">
+    <div style="display:flex; align-items:center; gap:10px;">
+      <div style="width:28px; height:28px; border-radius:7px; background:#15803d;"></div>
+      <span style="font-weight:800; font-size:20px; letter-spacing:-0.01em;">SomSwift</span>
+    </div>
+    <div class="hide-mobile" style="display:flex; align-items:center; gap:28px;">
+      <a href="#features" class="nav-link" style="color:#44403c; font-weight:500; font-size:15px;">Features</a>
+      <a href="#pricing" class="nav-link" style="color:#44403c; font-weight:500; font-size:15px;">Pricing</a>
+      <a href="#how" class="nav-link" style="color:#44403c; font-weight:500; font-size:15px;">How it works</a>
+      <a href="{{ url_for('auth.login') }}" class="nav-link btn-outline" style="color:#141413; font-weight:600; font-size:14px; padding:9px 16px; border-radius:8px; border:1px solid #d6d3d1;">Sign in</a>
+      <a href="mailto:admin@somswift.com?subject=Interested%20in%20SomSwift" class="btn-primary" style="padding:10px 20px; border-radius:8px; font-weight:600; font-size:14px;">Contact us</a>
+    </div>
+  </div>
+
+  <!-- HERO -->
+  <div style="max-width: 880px; margin: 0 auto; padding: 72px 24px 56px; text-align:center; display:flex; flex-direction:column; align-items:center; gap:20px;">
+    <div style="display:inline-block; background:#dcfce7; color:#14532d; font-size:13px; font-weight:600; padding:6px 14px; border-radius:999px;">Built for import &amp; trading businesses</div>
+    <h1 style="margin:0; font-size:52px; line-height:1.08; font-weight:800; letter-spacing:-0.02em;">Run your whole business from one system</h1>
+    <p style="margin:0; font-size:19px; line-height:1.55; color:#57534e; max-width:620px;">Sales, purchasing, stock, and full double-entry accounting with multi-currency and multi-branch support — built around how Somali trading businesses actually operate.</p>
+    <div style="display:flex; gap:14px; margin-top:8px; flex-wrap:wrap; justify-content:center;">
+      <a href="mailto:admin@somswift.com?subject=Interested%20in%20SomSwift" class="btn-primary" style="padding:14px 28px; border-radius:9px; font-weight:700; font-size:16px;">Get in touch</a>
+      <a href="#features" style="padding:14px 28px; border-radius:9px; font-weight:600; font-size:16px; color:#141413; border:1px solid #d6d3d1;">See what's included</a>
+    </div>
+  </div>
+
+  <!-- FEATURES -->
+  <div id="features" style="max-width: 1120px; margin: 0 auto; padding: 56px 24px;">
+    <h2 style="text-align:center; font-size:32px; font-weight:800; margin:0 0 8px; letter-spacing:-0.01em;">Everything the business needs, in one place</h2>
+    <p style="text-align:center; color:#78716c; font-size:16px; margin:0 0 40px;">No separate spreadsheets, no disconnected tools.</p>
+    <div style="display:grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap:20px;">
+
+      <div class="feature-card" style="background:#fff; border:1px solid #e7e5e4; border-radius:14px; padding:26px;">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#15803d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+        <h3 style="font-size:17px; font-weight:700; margin:14px 0 6px;">Full double-entry accounting</h3>
+        <p style="font-size:14.5px; color:#57534e; line-height:1.55; margin:0;">Chart of accounts, journals, and automatic postings behind every sale, purchase, and stock movement.</p>
+      </div>
+
+      <div class="feature-card" style="background:#fff; border:1px solid #e7e5e4; border-radius:14px; padding:26px;">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#15803d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+        <h3 style="font-size:17px; font-weight:700; margin:14px 0 6px;">Multi-currency, built in</h3>
+        <p style="font-size:14.5px; color:#57534e; line-height:1.55; margin:0;">Import from China, sell locally — every transaction keeps its own currency and rate, reporting in one base currency.</p>
+      </div>
+
+      <div class="feature-card" style="background:#fff; border:1px solid #e7e5e4; border-radius:14px; padding:26px;">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#15803d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+        <h3 style="font-size:17px; font-weight:700; margin:14px 0 6px;">Sales, purchase &amp; stock</h3>
+        <p style="font-size:14.5px; color:#57534e; line-height:1.55; margin:0;">Quotations, sales orders, purchase invoices, landed cost, and stock reconciliation across every warehouse and outlet.</p>
+      </div>
+
+      <div class="feature-card" style="background:#fff; border:1px solid #e7e5e4; border-radius:14px; padding:26px;">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#15803d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V7l8-4 8 4v14M9 21v-6h6v6"/></svg>
+        <h3 style="font-size:17px; font-weight:700; margin:14px 0 6px;">Multi-branch, one business</h3>
+        <p style="font-size:14.5px; color:#57534e; line-height:1.55; margin:0;">Separate branches each with their own books, rolled up into one consolidated view whenever you need it.</p>
+      </div>
+
+      <div class="feature-card" style="background:#fff; border:1px solid #e7e5e4; border-radius:14px; padding:26px;">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#15803d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <h3 style="font-size:17px; font-weight:700; margin:14px 0 6px;">Amaano deposit tracking</h3>
+        <p style="font-size:14.5px; color:#57534e; line-height:1.55; margin:0;">Hold customer funds as a clear, withdrawable liability — kept entirely separate from the sales ledger.</p>
+      </div>
+
+      <div class="feature-card" style="background:#fff; border:1px solid #e7e5e4; border-radius:14px; padding:26px;">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#15803d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18.4 8.6 12 15l-3-3-4.4 4.4"/></svg>
+        <h3 style="font-size:17px; font-weight:700; margin:14px 0 6px;">Reports you can act on</h3>
+        <p style="font-size:14.5px; color:#57534e; line-height:1.55; margin:0;">Balance sheet, profit &amp; loss, and role-based access so each team sees exactly what they need.</p>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- HOW IT WORKS -->
+  <div id="how" style="background:#141413; padding: 64px 24px;">
+    <div style="max-width: 980px; margin: 0 auto;">
+      <h2 style="text-align:center; color:#fff; font-size:30px; font-weight:800; margin:0 0 44px; letter-spacing:-0.01em;">How it works</h2>
+      <div style="display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap:28px;">
+        <div>
+          <div style="width:36px; height:36px; border-radius:999px; background:#15803d; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; margin-bottom:14px;">1</div>
+          <h3 style="color:#fff; font-size:16px; font-weight:700; margin:0 0 6px;">Get in touch</h3>
+          <p style="color:#a8a29e; font-size:14.5px; line-height:1.55; margin:0;">Email us about your business — size, branches, and what you'd want the system to cover.</p>
+        </div>
+        <div>
+          <div style="width:36px; height:36px; border-radius:999px; background:#15803d; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; margin-bottom:14px;">2</div>
+          <h3 style="color:#fff; font-size:16px; font-weight:700; margin:0 0 6px;">We set you up</h3>
+          <p style="color:#a8a29e; font-size:14.5px; line-height:1.55; margin:0;">We'll walk you through the system, confirm what you need, and get your business configured.</p>
+        </div>
+        <div>
+          <div style="width:36px; height:36px; border-radius:999px; background:#15803d; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; margin-bottom:14px;">3</div>
+          <h3 style="color:#fff; font-size:16px; font-weight:700; margin:0 0 6px;">Start on subscription</h3>
+          <p style="color:#a8a29e; font-size:14.5px; line-height:1.55; margin:0;">You'll receive an invoice with payment details, and you're up and running — setup and support included.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRICING -->
+  <div id="pricing" style="max-width: 1120px; margin: 0 auto; padding: 64px 24px;">
+    <h2 style="text-align:center; font-size:30px; font-weight:800; margin:0 0 40px; letter-spacing:-0.01em;">Simple, all-inclusive pricing</h2>
+    <div style="max-width:440px; margin:0 auto; background:#fff; border:2px solid #15803d; border-radius:18px; padding:40px 36px; text-align:center;">
+      <div style="display:flex; align-items:baseline; justify-content:center; gap:6px;">
+        <span style="font-size:48px; font-weight:800; letter-spacing:-0.02em;">$100</span>
+        <span style="font-size:16px; color:#78716c; font-weight:600;">/ month</span>
+      </div>
+      <p style="color:#78716c; font-size:14.5px; margin:10px 0 28px;">Per business, billed monthly</p>
+      <div style="text-align:left; display:flex; flex-direction:column; gap:12px; margin-bottom:28px;">
+        <div style="display:flex; gap:10px; align-items:flex-start;"><span style="color:#15803d; font-weight:700;">✓</span><span style="font-size:14.5px;">Full setup &amp; onboarding included</span></div>
+        <div style="display:flex; gap:10px; align-items:flex-start;"><span style="color:#15803d; font-weight:700;">✓</span><span style="font-size:14.5px;">Ongoing support included</span></div>
+        <div style="display:flex; gap:10px; align-items:flex-start;"><span style="color:#15803d; font-weight:700;">✓</span><span style="font-size:14.5px;">Sales, purchase, stock &amp; full accounting</span></div>
+        <div style="display:flex; gap:10px; align-items:flex-start;"><span style="color:#15803d; font-weight:700;">✓</span><span style="font-size:14.5px;">Multi-branch &amp; multi-currency</span></div>
+        <div style="display:flex; gap:10px; align-items:flex-start;"><span style="color:#15803d; font-weight:700;">✓</span><span style="font-size:14.5px;">Amaano deposit tracking</span></div>
+      </div>
+      <a href="mailto:admin@somswift.com?subject=Interested%20in%20SomSwift" class="btn-primary" style="display:block; padding:14px; border-radius:9px; font-weight:700; font-size:15.5px;">Get in touch to start</a>
+    </div>
+  </div>
+
+  <!-- CONTACT / FOOTER -->
+  <div style="background:#f5f5f4; padding: 56px 24px 36px;">
+    <div style="max-width:680px; margin:0 auto; text-align:center;">
+      <h2 style="font-size:26px; font-weight:800; margin:0 0 10px; letter-spacing:-0.01em;">Interested? Get in touch</h2>
+      <p style="color:#57534e; font-size:15px; margin:0 0 20px;">Email us and we'll reach out to walk through your setup, answer questions, and get you started.</p>
+      <a href="mailto:admin@somswift.com?subject=Interested%20in%20SomSwift" class="btn-primary" style="display:inline-block; padding:13px 26px; border-radius:9px; font-weight:700; font-size:15px;">admin@somswift.com</a>
+    </div>
+    <div style="max-width:1120px; margin:40px auto 0; padding-top:24px; border-top:1px solid #e7e5e4; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <div style="width:18px; height:18px; border-radius:5px; background:#15803d;"></div>
+        <span style="font-weight:700; font-size:14px;">SomSwift</span>
+      </div>
+      <span style="color:#78716c; font-size:13px;">© 2026 SomSwift. All rights reserved.</span>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
