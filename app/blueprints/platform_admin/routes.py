@@ -103,3 +103,23 @@ def account():
             flash("Password updated.", "success")
             return redirect(url_for("platform_admin.dashboard"))
     return render_template("platform_admin/account.html", admin=admin)
+
+
+@bp.route("/account/email", methods=["POST"])
+@platform_login_required
+def update_email():
+    admin = _current_admin()
+    current_password = request.form.get("current_password", "")
+    new_email = request.form.get("new_email", "").strip().lower()
+
+    if not admin.check_password(current_password):
+        flash("Current password is incorrect.", "danger")
+    elif not new_email:
+        flash("Email can't be blank.", "danger")
+    elif PlatformAdmin.query.filter(PlatformAdmin.email == new_email, PlatformAdmin.id != admin.id).first():
+        flash("That email is already in use by another platform admin.", "danger")
+    else:
+        admin.email = new_email
+        db.session.commit()
+        flash("Email updated.", "success")
+    return redirect(url_for("platform_admin.account"))
