@@ -3,7 +3,7 @@ from functools import wraps
 from flask import Blueprint, render_template, request, redirect, url_for, flash, session
 
 from app.extensions import db
-from app.models.tenant import PlatformAdmin, Company
+from app.models.tenant import PlatformAdmin, Company, ContactInquiry
 
 bp = Blueprint("platform_admin", __name__, url_prefix="/platform")
 
@@ -55,6 +55,19 @@ def dashboard():
     companies = Company.query.order_by(Company.created_at.asc()).all()
     return render_template(
         "platform_admin/dashboard.html", companies=companies, admin=_current_admin()
+    )
+
+
+@bp.route("/leads")
+@platform_login_required
+def leads():
+    """Submissions from the public marketing site's "Get in touch" form.
+    Always shown here regardless of whether outgoing email is configured
+    (see app/services/mailer.py) -- this list is the system of record,
+    the inbox notification is just a best-effort convenience on top."""
+    inquiries = ContactInquiry.query.order_by(ContactInquiry.created_at.desc()).all()
+    return render_template(
+        "platform_admin/leads.html", inquiries=inquiries, admin=_current_admin()
     )
 
 

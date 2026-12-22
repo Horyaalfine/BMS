@@ -19,6 +19,15 @@
     .hide-mobile { display: none !important; }
     .stack-mobile { flex-direction: column !important; }
   }
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(20,20,19,0.55); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 1000; box-sizing: border-box; }
+  .modal-backdrop.open { display: flex; }
+  .modal-card { background: #fff; border-radius: 16px; max-width: 460px; width: 100%; padding: 32px; box-sizing: border-box; max-height: 90vh; overflow-y: auto; }
+  .modal-card label { display: block; font-size: 13.5px; font-weight: 600; margin: 14px 0 6px; }
+  .modal-card input, .modal-card textarea { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #d6d3d1; border-radius: 8px; font-size: 14.5px; font-family: inherit; }
+  .modal-card input:focus, .modal-card textarea:focus { outline: none; border-color: #15803d; box-shadow: 0 0 0 3px rgba(21,128,61,0.12); }
+  .modal-close { background: none; border: none; font-size: 22px; line-height: 1; cursor: pointer; color: #78716c; padding: 4px; }
+  .modal-close:hover { color: #141413; }
+  #contactSubmitBtn:disabled { opacity: 0.6; cursor: not-allowed; }
 </style>
 </head>
 <body>
@@ -36,7 +45,7 @@
       <a href="#pricing" class="nav-link" style="color:#44403c; font-weight:500; font-size:15px;">Pricing</a>
       <a href="#how" class="nav-link" style="color:#44403c; font-weight:500; font-size:15px;">How it works</a>
       <a href="{{ url_for('auth.login') }}" class="nav-link btn-outline" style="color:#141413; font-weight:600; font-size:14px; padding:9px 16px; border-radius:8px; border:1px solid #d6d3d1;">Sign in</a>
-      <a href="mailto:admin@somswift.com?subject=Interested%20in%20SomSwift" class="btn-primary" style="padding:10px 20px; border-radius:8px; font-weight:600; font-size:14px;">Contact us</a>
+      <button type="button" onclick="openContactModal()" class="btn-primary" style="padding:10px 20px; border-radius:8px; font-weight:600; font-size:14px; border:none; cursor:pointer; font-family:inherit;">Contact us</button>
     </div>
   </div>
 
@@ -46,7 +55,7 @@
     <h1 style="margin:0; font-size:52px; line-height:1.08; font-weight:800; letter-spacing:-0.02em;">Run your whole business from one system</h1>
     <p style="margin:0; font-size:19px; line-height:1.55; color:#57534e; max-width:620px;">Sales, purchasing, stock, and full double-entry accounting with multi-currency and multi-branch support — built around how Somali trading businesses actually operate.</p>
     <div style="display:flex; gap:14px; margin-top:8px; flex-wrap:wrap; justify-content:center;">
-      <a href="mailto:admin@somswift.com?subject=Interested%20in%20SomSwift" class="btn-primary" style="padding:14px 28px; border-radius:9px; font-weight:700; font-size:16px;">Get in touch</a>
+      <button type="button" onclick="openContactModal()" class="btn-primary" style="padding:14px 28px; border-radius:9px; font-weight:700; font-size:16px; border:none; cursor:pointer; font-family:inherit;">Get in touch</button>
       <a href="#features" style="padding:14px 28px; border-radius:9px; font-weight:600; font-size:16px; color:#141413; border:1px solid #d6d3d1;">See what's included</a>
     </div>
   </div>
@@ -136,7 +145,7 @@
         <div style="display:flex; gap:10px; align-items:flex-start;"><span style="color:#15803d; font-weight:700;">✓</span><span style="font-size:14.5px;">Multi-branch &amp; multi-currency</span></div>
         <div style="display:flex; gap:10px; align-items:flex-start;"><span style="color:#15803d; font-weight:700;">✓</span><span style="font-size:14.5px;">Amaano deposit tracking</span></div>
       </div>
-      <a href="mailto:admin@somswift.com?subject=Interested%20in%20SomSwift" class="btn-primary" style="display:block; padding:14px; border-radius:9px; font-weight:700; font-size:15.5px;">Get in touch to start</a>
+      <button type="button" onclick="openContactModal()" class="btn-primary" style="display:block; width:100%; padding:14px; border-radius:9px; font-weight:700; font-size:15.5px; border:none; cursor:pointer; font-family:inherit;">Get in touch to start</button>
     </div>
   </div>
 
@@ -144,8 +153,8 @@
   <div style="background:#f5f5f4; padding: 56px 24px 36px;">
     <div style="max-width:680px; margin:0 auto; text-align:center;">
       <h2 style="font-size:26px; font-weight:800; margin:0 0 10px; letter-spacing:-0.01em;">Interested? Get in touch</h2>
-      <p style="color:#57534e; font-size:15px; margin:0 0 20px;">Email us and we'll reach out to walk through your setup, answer questions, and get you started.</p>
-      <a href="mailto:admin@somswift.com?subject=Interested%20in%20SomSwift" class="btn-primary" style="display:inline-block; padding:13px 26px; border-radius:9px; font-weight:700; font-size:15px;">admin@somswift.com</a>
+      <p style="color:#57534e; font-size:15px; margin:0 0 20px;">Send us a few details and we'll reach out to walk through your setup, answer questions, and get you started.</p>
+      <button type="button" onclick="openContactModal()" class="btn-primary" style="display:inline-block; padding:13px 26px; border-radius:9px; font-weight:700; font-size:15px; border:none; cursor:pointer; font-family:inherit;">Get in touch</button>
     </div>
     <div style="max-width:1120px; margin:40px auto 0; padding-top:24px; border-top:1px solid #e7e5e4; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
       <div style="display:flex; align-items:center; gap:8px;">
@@ -157,5 +166,91 @@
   </div>
 
 </div>
+
+<!-- CONTACT MODAL -->
+<div class="modal-backdrop" id="contactModalBackdrop" onclick="if(event.target===this) closeContactModal()">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="contactModalTitle">
+    <div style="display:flex; align-items:flex-start; justify-content:space-between;">
+      <h3 id="contactModalTitle" style="margin:0; font-size:21px; font-weight:800;">Get in touch</h3>
+      <button type="button" class="modal-close" onclick="closeContactModal()" aria-label="Close">&times;</button>
+    </div>
+    <p style="color:#57534e; font-size:14.5px; margin:8px 0 0;">Tell us a bit about your business and we'll reach out to walk you through setup.</p>
+
+    <form id="contactForm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <!-- Honeypot: left blank and hidden from real visitors; a bot filling every field trips this. -->
+      <div style="position:absolute; left:-9999px;" aria-hidden="true">
+        <label for="contactWebsite">Leave this field blank</label>
+        <input type="text" id="contactWebsite" name="website" tabindex="-1" autocomplete="off">
+      </div>
+
+      <label for="contactName">Name *</label>
+      <input type="text" id="contactName" name="name" required>
+
+      <label for="contactBusiness">Business name</label>
+      <input type="text" id="contactBusiness" name="business_name">
+
+      <label for="contactEmail">Email *</label>
+      <input type="email" id="contactEmail" name="email" required>
+
+      <label for="contactPhone">Phone</label>
+      <input type="tel" id="contactPhone" name="phone">
+
+      <label for="contactMessage">Message</label>
+      <textarea id="contactMessage" name="message" rows="3" placeholder="A little about your business — size, branches, what you need"></textarea>
+
+      <div id="contactFormError" style="color:#b91c1c; font-size:13.5px; margin-top:12px; display:none;"></div>
+      <div id="contactFormSuccess" style="display:none; text-align:center; padding:8px 0;">
+        <div style="font-size:32px;">✓</div>
+        <p style="font-weight:700; margin:8px 0 2px;">Thanks — we've got it.</p>
+        <p style="color:#57534e; font-size:14px; margin:0;">We'll be in touch shortly.</p>
+      </div>
+
+      <button type="submit" id="contactSubmitBtn" class="btn-primary" style="width:100%; margin-top:18px; padding:13px; border-radius:9px; font-weight:700; font-size:15px; border:none; cursor:pointer; font-family:inherit;">Send</button>
+    </form>
+  </div>
+</div>
+
+<script>
+function openContactModal() {
+  document.getElementById('contactModalBackdrop').classList.add('open');
+  document.getElementById('contactName').focus();
+}
+function closeContactModal() {
+  document.getElementById('contactModalBackdrop').classList.remove('open');
+}
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') closeContactModal();
+});
+document.getElementById('contactForm').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var form = e.target;
+  var btn = document.getElementById('contactSubmitBtn');
+  var errorBox = document.getElementById('contactFormError');
+  errorBox.style.display = 'none';
+  btn.disabled = true;
+  btn.textContent = 'Sending…';
+
+  fetch("{{ url_for('marketing.contact') }}", { method: 'POST', body: new FormData(form) })
+    .then(function (r) { return r.json().then(function (data) { return { status: r.status, data: data }; }); })
+    .then(function (res) {
+      if (res.data.ok) {
+        form.style.display = 'none';
+        document.getElementById('contactFormSuccess').style.display = 'block';
+      } else {
+        errorBox.textContent = res.data.error || "Something went wrong — please try again.";
+        errorBox.style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = 'Send';
+      }
+    })
+    .catch(function () {
+      errorBox.textContent = "Something went wrong — please try again, or email admin@somswift.com directly.";
+      errorBox.style.display = 'block';
+      btn.disabled = false;
+      btn.textContent = 'Send';
+    });
+});
+</script>
 </body>
 </html>

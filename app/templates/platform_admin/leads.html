@@ -1,0 +1,52 @@
+{% extends "shared/base.html" %}
+{% block title %}Platform Admin · Leads{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">Leads</h4>
+    <div class="text-muted small">Submissions from the somswift.com "Get in touch" form</div>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('platform_admin.dashboard') }}" class="btn btn-outline-secondary btn-sm">Back to companies</a>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-body">
+    <table class="table table-sm align-middle">
+      <thead>
+        <tr>
+          <th>Received</th>
+          <th>Name</th>
+          <th>Business</th>
+          <th>Email</th>
+          <th>Phone</th>
+          <th>Message</th>
+          <th>Emailed</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for inquiry in inquiries %}
+        <tr>
+          <td class="text-nowrap">{{ inquiry.created_at.strftime("%Y-%m-%d %H:%M") if inquiry.created_at else "" }}</td>
+          <td>{{ inquiry.name }}</td>
+          <td>{{ inquiry.business_name or "—" }}</td>
+          <td><a href="mailto:{{ inquiry.email }}">{{ inquiry.email }}</a></td>
+          <td>{{ inquiry.phone or "—" }}</td>
+          <td style="max-width:320px; white-space:pre-wrap;">{{ inquiry.message or "—" }}</td>
+          <td>
+            {% if inquiry.emailed %}
+              <span class="badge text-bg-success">Sent</span>
+            {% else %}
+              <span class="badge text-bg-secondary">Not sent</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-muted">No inquiries yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

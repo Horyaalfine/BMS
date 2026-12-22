@@ -174,3 +174,25 @@ class PlatformAdmin(UserMixin, db.Model):
 
     def __repr__(self):
         return f"<PlatformAdmin {self.email}>"
+
+
+class ContactInquiry(db.Model):
+    """A submission from the public marketing site's "Get in touch" form --
+    a prospective customer, not yet a tenant. Always saved here first, so
+    nothing is lost even if outgoing email isn't configured or fails;
+    emailing it to the Platform Admin inbox (see app/services/mailer.py)
+    is a best-effort extra on top, not the system of record."""
+
+    __tablename__ = "contact_inquiries"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False)
+    business_name = db.Column(db.String(150))
+    email = db.Column(db.String(150), nullable=False)
+    phone = db.Column(db.String(50))
+    message = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    emailed = db.Column(db.Boolean, default=False)
+
+    def __repr__(self):
+        return f"<ContactInquiry {self.email}>"

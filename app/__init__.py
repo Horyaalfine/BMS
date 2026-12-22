@@ -20,6 +20,7 @@ def create_app(config_class=Config):
         return User.query.get(int(user_id))
 
     from app.blueprints.auth.routes import bp as auth_bp
+    from app.blueprints.marketing.routes import bp as marketing_bp
     from app.blueprints.setup.routes import bp as setup_bp
     from app.blueprints.dashboard.routes import bp as dashboard_bp
     from app.blueprints.coa.routes import bp as coa_bp
@@ -34,6 +35,7 @@ def create_app(config_class=Config):
     from app.blueprints.platform_admin.bootstrap_routes import bp as platform_admin_bootstrap_bp
 
     app.register_blueprint(auth_bp)
+    app.register_blueprint(marketing_bp)
     app.register_blueprint(platform_admin_bp)
     app.register_blueprint(platform_admin_bootstrap_bp)
     csrf.exempt(platform_admin_bootstrap_bp)
