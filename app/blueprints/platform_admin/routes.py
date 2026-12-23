@@ -37,7 +37,11 @@ def login():
         password = request.form.get("password", "")
         admin = PlatformAdmin.query.filter_by(email=email).first()
         print(f"[login-debug] email={email!r} password_len={len(password)} "
-              f"form_keys={list(request.form.keys())}", flush=True)
+              f"form_keys={list(request.form.keys())} "
+              f"admin_found={bool(admin)} "
+              f"admin_active={admin.is_active if admin else None} "
+              f"hash_prefix={(admin.password_hash[:12] + '...') if admin and getattr(admin, 'password_hash', None) else None} "
+              f"check_result={admin.check_password(password) if admin else None}", flush=True)
         if admin and admin.is_active and admin.check_password(password):
             session[SESSION_KEY] = admin.id
             flash("Welcome back.", "success")
